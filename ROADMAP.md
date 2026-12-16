@@ -13,7 +13,7 @@ vertical slice has been started:
 | Ticket | Status | Notes |
 |---|---|---|
 | CP-101 CLI and policy loader | Implemented for initial slice | `cageproof test`, `validate`, `version`; strict policy v0.1 with JSON Schema/example; documented exit codes; explicit authorization flag/env; tests. |
-| CP-102 Docker target adapter | Implemented for direct-image fixture | Docker Engine Go SDK on Linux; two unique sandboxes on a per-run internal network; baseline hardening; digests; tracked cleanup on success/failure; opt-in live test in CI. Existing customer templates/Compose import is not implemented. |
+| CP-102 Docker target adapter | Implemented and live-verified for direct-image fixture | Docker Engine Go SDK on Linux; two unique sandboxes on a per-run internal network; baseline hardening; digests; tracked cleanup on success/failure; three live Docker tests passed in CI on Engine 29.4.2 (run 49733755776). Existing customer templates/Compose import is not implemented. |
 | CP-103 Trial protocol and 10–15 trials | Partial | Four-state protocol, panic/error handling, and 10 read-only structural trials across isolation, egress configuration, and PID limits with known-good/known-bad fixtures. Behavioral egress, canary, shared-channel, persistence, coordination, and resource-abuse probes remain open. |
 | CP-104 Evidence capture and report | Partial | Schema-validated report 0.1.0 JSON, Markdown summary, exit codes, runtime/image/config/policy digests, observations, evidence, remediation, explicit limitations. Canary provenance and P1 baseline/signing remain open. |
 | CP-105 GitHub Action | Not started | CI calls the CLI directly; no packaged Action or artifact-upload wrapper yet. |
