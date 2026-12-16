@@ -110,7 +110,7 @@ sandbox template + policy
 | FR-07 | P0 | Produce a containment report conforming to the schema, plus a concise Markdown summary and CI-friendly exit codes. | JSON validates against schema; exit codes distinguish pass, failed trials, errors and configuration problems; summary lists highest-severity failure. |
 | FR-08 | P0 | GitHub Action runs on changes to sandbox configuration paths; supports policy and template inputs. | Demo workflow fails a PR when a trial fails and uploads the report artifact. |
 | FR-09 | P1 | Save a baseline report and diff later runs: new failures, resolved failures, changed policy/config digests, skipped tests. | Diff is readable and deterministic; no silent disappearance of tests. |
-| FR-10 | P1 | Optional report signing (Ed25519 or Sigstore) and explicit limitations section. | Signature verifies over canonical report; tampering detected; every report includes limitations. |
+| FR-10 | P1 | Optional report signing (Ed25519 or Sigstore) with an algorithm-identified scheme in the signature block, and an explicit limitations section. | Signature verifies over canonical report; tampering and scheme/key mismatches are rejected; every report includes limitations. |
 | FR-11 | P2 | Kubernetes target adapter (pods/namespaces/network policies). | Policy/trial coverage documented; requires explicit cluster context and namespace; refuses production namespace by default. |
 | FR-12 | P2 | Optional agent mode: customer-supplied model attempts novel containment escape paths within an authorized, budgeted test environment. | Disabled by default; every action logged; cannot contact external production targets; budget and time limits enforced. |
 

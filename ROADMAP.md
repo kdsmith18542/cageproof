@@ -91,8 +91,8 @@ vertical slice has been started:
 
 ### CP-107 — Baseline diff and report signing
 
-- **Priority:** P1 · **Work:** Store baseline report; diff new trials/failures/config digests; Ed25519 signing option.
-- **Acceptance:** Diff deterministic; signature verification/tamper test; skipped tests visible.
+- **Priority:** P1 · **Work:** Store baseline report; diff new trials/failures/config digests; Ed25519 signing option with an algorithm-identified signature block (`scheme` + version) so another scheme can be added without a report-format break.
+- **Acceptance:** Diff deterministic; signature verification/tamper test; scheme mismatch fails closed; skipped tests visible.
 
 ## Phase 2 — Private beta (weeks 11–12+)
 
@@ -132,6 +132,7 @@ vertical slice has been started:
 - CP-405 custom trial packs for platform vendors.
 - CP-406 OCI artifact signing/Sigstore bundles.
 - CP-407 shareable policy library.
+- CP-408 Post-quantum-ready report signatures (only if a buyer or library-readiness path requires it): add a hybrid Ed25519 + ML-DSA-65 scheme to the signed report envelope; require both components (AND composition), fail closed when the PQC verifier is unavailable, and never silently fall back to classical-only. Classical Ed25519 signing is sufficient for the current slice; there is no harvest-now-decrypt-later exposure in reports.
 
 ## Definition of done
 
