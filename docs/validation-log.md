@@ -22,12 +22,12 @@ validation and does not close the Phase 0 gate in [ROADMAP.md](../ROADMAP.md).
 - No local Docker daemon is installed on this host, so real-container checks
   ran in GitHub Actions.
 
-## GitHub Actions — CI run 49733755776
+## GitHub Actions — CI run 49734316859
 
 - Repository: [`kdsmith18542/cageproof`](https://github.com/kdsmith18542/cageproof)
   (private).
-- Commit: `369fd15175ea04094e4264cb26c92fa9de3eec4e`.
-- Run: [`CI #49733755776`](https://github.com/kdsmith18542/cageproof/actions/runs/49733755776)
+- Commit: `8848ffe2cfa01e8caf2dfb19b579cb47dd248b6d`.
+- Run: [`CI #49734316859`](https://github.com/kdsmith18542/cageproof/actions/runs/49734316859)
   — **success**.
 - Trigger: push to `main`.
 
@@ -59,6 +59,19 @@ validation and does not close the Phase 0 gate in [ROADMAP.md](../ROADMAP.md).
   `3aad80be0b97b61052118d0de59ef1261f3d675d9bbedfd0d289d9a8ac04df8b`.
 - Artifact: `cageproof-live-report` (report JSON and Markdown summary,
   retained 7 days).
+
+## Dependency security check
+
+- The adapter uses `github.com/moby/moby/client v0.6.4` and
+  `github.com/moby/moby/api v1.57.1`, the maintained Moby v29 split modules,
+  rather than the deprecated `github.com/docker/docker v28.5.2+incompatible`
+  module.
+- GitHub Dependabot reported five alerts (2 high, 3 moderate) against the v28
+  module. All five moved to `fixed` at `2026-12-16T06:23:45Z` after the
+  migration was pushed; GitHub reports **0 open Dependabot alerts**.
+- Unit tests, live Docker tests, and the end-to-end CLI run all passed again
+  after the SDK migration. The generated configuration digest was unchanged
+  (`3aad80be0b97b61052118d0de59ef1261f3d675d9bbedfd0d289d9a8ac04df8b`).
 
 The live checks demonstrate the adapter and known-good fixture on a real
 Docker daemon. Known-bad detector coverage is deterministic unit-test
