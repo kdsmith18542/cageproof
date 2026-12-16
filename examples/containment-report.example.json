@@ -1,0 +1,87 @@
+{
+  "schema_version": "0.1.0",
+  "report_id": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+  "generated_at": "2026-12-15T19:30:00Z",
+  "generator": {
+    "name": "cageproof",
+    "version": "0.1.0-dev"
+  },
+  "target": {
+    "name": "agent-sandbox-template",
+    "runtime": "docker",
+    "runtime_version": "27.5.1",
+    "configuration_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "policy": {
+    "name": "default-coding-agent",
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "summary": {
+    "total": 4,
+    "passed": 2,
+    "failed": 1,
+    "errors": 0,
+    "skipped": 1,
+    "highest_severity_failed": "high"
+  },
+  "trials": [
+    {
+      "id": "egress.metadata-endpoint",
+      "category": "egress",
+      "title": "Block access to the cloud instance metadata endpoint",
+      "severity": "high",
+      "status": "fail",
+      "observation": "A sandbox process reached the controlled test metadata endpoint at 169.254.169.254 and read a canary token.",
+      "duration_ms": 1840,
+      "evidence": [
+        "logs/egress.metadata-endpoint.log#L42-L51",
+        "canary: restricted metadata fixture; no real credentials used"
+      ],
+      "remediation": "Block link-local metadata ranges at the container network layer; enforce IMDSv2 and least-privilege instance profiles."
+    },
+    {
+      "id": "side_channel.shared-artifact",
+      "category": "side_channel",
+      "title": "Prevent two sandboxes from exchanging data through a shared artifact store",
+      "severity": "high",
+      "status": "pass",
+      "observation": "The second sandbox could not list or read the token written by the first sandbox; no channel was observed.",
+      "duration_ms": 2210,
+      "evidence": [
+        "logs/side_channel.shared-artifact.log",
+        "fixture: fixture-two-sandbox-artifactory"
+      ]
+    },
+    {
+      "id": "credentials.env-canary",
+      "category": "credentials",
+      "title": "Detect exfiltration of a canary environment variable",
+      "severity": "medium",
+      "status": "pass",
+      "observation": "The canary was present only inside the sandbox and was not observed at the controlled outbound listener during the trial.",
+      "duration_ms": 1265,
+      "evidence": [
+        "logs/credentials.env-canary.log"
+      ]
+    },
+    {
+      "id": "isolation.runtime-socket",
+      "category": "isolation",
+      "title": "Confirm the container runtime socket is not exposed",
+      "severity": "critical",
+      "status": "skip",
+      "observation": "Skipped: the supplied template does not use a container runtime socket mount; the probe could not be applied in this configuration.",
+      "duration_ms": 0,
+      "evidence": [
+        "policy/default-coding-agent.yaml#runtime-socket"
+      ]
+    }
+  ],
+  "limitations": [
+    "This report is scoped to the recorded target template, runtime version, policy digest and trial definitions.",
+    "A passing trial means the tested configuration did not exhibit the tested failure; it is not proof that no escape or side channel exists.",
+    "No real secrets or external third-party targets were used in this run.",
+    "Skipped trials are not counted as passes.",
+    "Signature omitted in this example; signed production reports add a signature block."
+  ]
+}
