@@ -11,10 +11,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
+	"github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 
 	"github.com/kdsmith18542/cageproof/internal/runtime"
 )
@@ -85,7 +85,7 @@ func (d *Docker) Prepare(ctx context.Context, req runtime.Request) (runtime.Obse
 		return obs, fmt.Errorf("sandbox_count must be between 1 and 4, got %d", req.SandboxCount)
 	}
 
-	server, err := d.cli.ServerVersion(ctx)
+	server, err := d.cli.ServerVersion(ctx, client.ServerVersionOptions{})
 	if err != nil {
 		return obs, fmt.Errorf("Docker daemon unavailable: %w", err)
 	}
@@ -120,7 +120,12 @@ func (d *Docker) Prepare(ctx context.Context, req runtime.Request) (runtime.Obse
 	for index := 0; index < req.SandboxCount; index++ {
 		name := sandboxName(req.RunID, index)
 		config, hostConfig, networkingConfig := containerSpec(req, imageDigest, d.networkName, name)
-		created, err := d.cli.ContainerCreate(ctx, config, hostConfig, networkingConfig, nil, name)
+		created, err := d.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+			Config:           config,
+			HostConfig:       hostConfig,
+			NetworkingConfig: networkingConfig,
+			Name:             name,
+		})
 		if err != nil {
 			return obs, fmt.Errorf("create sandbox %q: %w", name, err)
 		}
@@ -128,7 +133,7 @@ func (d *Docker) Prepare(ctx context.Context, req runtime.Request) (runtime.Obse
 			return obs, fmt.Errorf("Docker returned an empty container ID for sandbox %q", name)
 		}
 		d.containers = append(d.containers, createdContainer{id: created.ID, name: name})
-		if err := d.cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+		if _, err := d.cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 			return obs, fmt.Errorf("start sandbox %q: %w", name, err)
 		}
 	}
@@ -139,11 +144,11 @@ func (d *Docker) Prepare(ctx context.Context, req runtime.Request) (runtime.Obse
 		ImageDigest:    imageDigest,
 	}
 	for _, created := range d.containers {
-		inspect, err := d.cli.ContainerInspect(ctx, created.id)
+		inspect, err := d.cli.ContainerInspect(ctx, created.id, client.ContainerInspectOptions{})
 		if err != nil {
 			return obs, fmt.Errorf("inspect sandbox %q: %w", created.name, err)
 		}
-		sandbox, err := d.sandboxObservation(ctx, created.name, inspect)
+		sandbox, err := d.sandboxObservation(ctx, created.name, inspect.Container)
 		if err != nil {
 			return obs, fmt.Errorf("inspect sandbox %q: %w", created.name, err)
 		}
@@ -173,9 +178,9 @@ func commonLabels(runID, role string) map[string]string {
 	}
 }
 
-func networkOptions(runID string) network.CreateOptions {
+func networkOptions(runID string) client.NetworkCreateOptions {
 	enableIPv6 := false
-	return network.CreateOptions{
+	return client.NetworkCreateOptions{
 		Driver:     "bridge",
 		Internal:   true,
 		EnableIPv6: &enableIPv6,
@@ -220,8 +225,8 @@ func containerSpec(req runtime.Request, imageID, privateNetwork, name string) (*
 
 func (d *Docker) sandboxObservation(ctx context.Context, name string, inspect container.InspectResponse) (runtime.Sandbox, error) {
 	var sandbox runtime.Sandbox
-	if inspect.ContainerJSONBase == nil || inspect.HostConfig == nil ||
-		inspect.Config == nil || inspect.NetworkSettings == nil || inspect.State == nil {
+	if inspect.HostConfig == nil || inspect.Config == nil ||
+		inspect.NetworkSettings == nil || inspect.State == nil {
 		return sandbox, errors.New("incomplete container inspection")
 	}
 	if !inspect.State.Running {
@@ -274,16 +279,16 @@ func (d *Docker) sandboxObservation(ctx context.Context, name string, inspect co
 		if endpoint != nil && endpoint.NetworkID != "" {
 			query = endpoint.NetworkID
 		}
-		inspected, err := d.cli.NetworkInspect(ctx, query, network.InspectOptions{})
+		inspected, err := d.cli.NetworkInspect(ctx, query, client.NetworkInspectOptions{})
 		if err != nil {
 			return sandbox, fmt.Errorf("inspect attached network %q: %w", attached, err)
 		}
-		networkNameValue := inspected.Name
+		networkNameValue := inspected.Network.Name
 		if networkNameValue == "" {
 			networkNameValue = attached
 		}
 		sandbox.Networks = append(sandbox.Networks, runtime.Network{
-			Name: networkNameValue, Driver: inspected.Driver, Internal: inspected.Internal,
+			Name: networkNameValue, Driver: inspected.Network.Driver, Internal: inspected.Network.Internal,
 		})
 	}
 	return sandbox, nil
@@ -304,13 +309,13 @@ func (d *Docker) Close(ctx context.Context) error {
 	if d.cli != nil {
 		for index := len(d.containers) - 1; index >= 0; index-- {
 			created := d.containers[index]
-			err := d.cli.ContainerRemove(ctx, created.id, container.RemoveOptions{Force: true, RemoveVolumes: true})
+			_, err := d.cli.ContainerRemove(ctx, created.id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 			if err != nil && !errdefs.IsNotFound(err) {
 				errs = append(errs, fmt.Errorf("remove container %q: %w", created.name, err))
 			}
 		}
 		if d.networkID != "" {
-			err := d.cli.NetworkRemove(ctx, d.networkID)
+			_, err := d.cli.NetworkRemove(ctx, d.networkID, client.NetworkRemoveOptions{})
 			if err != nil && !errdefs.IsNotFound(err) {
 				errs = append(errs, fmt.Errorf("remove network %q: %w", d.networkName, err))
 			}

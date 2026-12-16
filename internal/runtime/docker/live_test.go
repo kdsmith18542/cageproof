@@ -10,9 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
+	"github.com/containerd/errdefs"
+	"github.com/moby/moby/client"
 
 	"github.com/kdsmith18542/cageproof/internal/runtime"
 	"github.com/kdsmith18542/cageproof/internal/trials"
@@ -50,13 +49,13 @@ func assertRemoved(t *testing.T, cli *client.Client, containers []createdContain
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for _, created := range containers {
-		_, err := cli.ContainerInspect(ctx, created.id)
+		_, err := cli.ContainerInspect(ctx, created.id, client.ContainerInspectOptions{})
 		if err == nil || !errdefs.IsNotFound(err) {
 			t.Errorf("container %q still exists or produced an unexpected error: %v", created.name, err)
 		}
 	}
 	if networkID != "" {
-		_, err := cli.NetworkInspect(ctx, networkID, network.InspectOptions{})
+		_, err := cli.NetworkInspect(ctx, networkID, client.NetworkInspectOptions{})
 		if err == nil || !errdefs.IsNotFound(err) {
 			t.Errorf("network %q still exists or produced an unexpected error: %v", networkID, err)
 		}
@@ -125,11 +124,11 @@ func TestLivePrepareSuiteAndCleanup(t *testing.T) {
 	assertPresent := func() {
 		t.Helper()
 		for _, created := range provider.containers {
-			if _, err := verify.ContainerInspect(ctx, created.id); err != nil {
+			if _, err := verify.ContainerInspect(ctx, created.id, client.ContainerInspectOptions{}); err != nil {
 				t.Errorf("tracked container %q is not present before cleanup: %v", created.name, err)
 			}
 		}
-		if _, err := verify.NetworkInspect(ctx, provider.networkID, network.InspectOptions{}); err != nil {
+		if _, err := verify.NetworkInspect(ctx, provider.networkID, client.NetworkInspectOptions{}); err != nil {
 			t.Errorf("tracked network %q is not present before cleanup: %v", provider.networkName, err)
 		}
 	}
