@@ -10,7 +10,7 @@
 
 ## Current phase
 
-**Validation stage.** No application code exists yet. Do not scaffold a Go module, agent runtime or dashboard unless the owner explicitly overrides the Phase 0 gate in [ROADMAP.md](ROADMAP.md). If asked to help with validation, work on interview guides, manual containment checklists, trial definitions, policy/report schema review or safe fixture design.
+**Validation gate open; early implementation started.** On 2026-12-16 the owner directed project setup and development start, recorded in [ADR 0001](docs/decisions/0001-owner-directed-project-start.md). The Phase 0 gate (20 interviews, 3 design partners, at least 1 paying signal) has not been passed or claimed complete. The current slice is deliberately narrow: strict policy v0.1, a Linux Docker target adapter, read-only structural trials, report generation, tests, and CI. Do not claim customer validation, broaden the library into active exploit/egress probes, or treat passing structural checks as containment proof. Validation work, independent trial-safety review, and kill/pivot criteria still apply.
 
 ## If asked to implement
 
@@ -39,14 +39,15 @@
 - New trials documented with purpose, detector, pass/fail/error semantics and remediation hint.
 - Security/safety review note for any change touching network setup, container privileges, mounts or credentials.
 
-## Commands (once a Go module exists)
+## Commands (Go module exists)
 
 ```text
 go test -race ./...
 go vet ./...
 gofmt -l .
 go run ./cmd/cageproof test --help
+go run ./cmd/cageproof validate --policy examples/policy.example.yaml
+go test -tags live -p 1 -v ./internal/runtime/docker -run '^TestLive' -timeout 8m
 ```
 
-Before the module exists, these commands are expected to fail; do not fake them.
-
+The race detector needs a C toolchain on some hosts; Ubuntu CI runs it. Live Docker checks require an authorized local Docker daemon and the pinned test image; CI runs them on Ubuntu. Do not fake unavailable checks.

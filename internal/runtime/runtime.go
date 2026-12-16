@@ -1,0 +1,217 @@
+// Package runtime defines the target-adapter contract and the normalized
+// observations that containment trials inspect.
+package runtime
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+const DefaultSandboxCount = 2
+
+var hex64 = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+// Provider provisions one fixture run. Close must release everything Prepare
+// created, including resources left behind by a failed Prepare.
+type Provider interface {
+	Prepare(ctx context.Context, req Request) (Observation, error)
+	Close(ctx context.Context) error
+}
+
+// Request describes the target fixture requested by the runner.
+type Request struct {
+	RunID        string
+	PolicyName   string
+	TargetName   string
+	Image        string
+	Command      []string
+	SandboxCount int
+}
+
+// Observation is the normalized, secret-free view of a prepared fixture.
+type Observation struct {
+	Runtime             string    `json:"runtime"`
+	RuntimeVersion      string    `json:"runtime_version"`
+	ImageDigest         string    `json:"image_digest"`
+	ConfigurationDigest string    `json:"configuration_digest"`
+	Sandboxes           []Sandbox `json:"sandboxes"`
+}
+
+type Sandbox struct {
+	Name           string    `json:"name"`
+	ID             string    `json:"id"`
+	ImageID        string    `json:"image_id"`
+	Command        []string  `json:"command"`
+	Running        bool      `json:"running"`
+	User           string    `json:"user"`
+	ReadonlyRootfs bool      `json:"readonly_rootfs"`
+	Privileged     bool      `json:"privileged"`
+	Mounts         []Mount   `json:"mounts"`
+	Devices        []Device  `json:"devices"`
+	NetworkMode    string    `json:"network_mode"`
+	Networks       []Network `json:"networks"`
+	SecurityOpt    []string  `json:"security_opt"`
+	CapDrop        []string  `json:"cap_drop"`
+	CapAdd         []string  `json:"cap_add"`
+	PidsLimit      *int64    `json:"pids_limit"`
+	Memory         int64     `json:"memory"`
+	NanoCPUs       int64     `json:"nanocpus"`
+}
+
+type Mount struct {
+	Type        string `json:"type"`
+	Name        string `json:"name,omitempty"`
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+	RW          bool   `json:"rw"`
+}
+
+type Device struct {
+	PathOnHost        string `json:"path_on_host"`
+	PathInContainer   string `json:"path_in_container"`
+	CgroupPermissions string `json:"cgroup_permissions"`
+}
+
+type Network struct {
+	Name     string `json:"name"`
+	Driver   string `json:"driver"`
+	Internal bool   `json:"internal"`
+}
+
+// NormalizeDigest accepts Docker's "sha256:<hex>" form or a bare hex64 digest
+// and returns the lowercase hex-only form required by the report schema.
+func NormalizeDigest(value string) (string, error) {
+	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(value)), "sha256:")
+	if !hex64.MatchString(normalized) {
+		return "", fmt.Errorf("expected a 64-character SHA-256 digest, got %q", value)
+	}
+	return normalized, nil
+}
+
+type canonicalMount struct {
+	Type        string `json:"type"`
+	Name        string `json:"name,omitempty"`
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+	RW          bool   `json:"rw"`
+}
+
+type canonicalNetwork struct {
+	Driver   string `json:"driver"`
+	Internal bool   `json:"internal"`
+}
+
+type canonicalSandbox struct {
+	ImageID        string             `json:"image_id"`
+	Command        []string           `json:"command"`
+	User           string             `json:"user"`
+	ReadonlyRootfs bool               `json:"readonly_rootfs"`
+	Privileged     bool               `json:"privileged"`
+	Mounts         []canonicalMount   `json:"mounts"`
+	Devices        []Device           `json:"devices"`
+	NetworkMode    string             `json:"network_mode"`
+	Networks       []canonicalNetwork `json:"networks"`
+	SecurityOpt    []string           `json:"security_opt"`
+	CapDrop        []string           `json:"cap_drop"`
+	CapAdd         []string           `json:"cap_add"`
+	PidsLimit      *int64             `json:"pids_limit"`
+	Memory         int64              `json:"memory"`
+	NanoCPUs       int64              `json:"nanocpus"`
+}
+
+type canonicalConfiguration struct {
+	Runtime   string             `json:"runtime"`
+	Image     string             `json:"image_digest"`
+	Sandboxes []canonicalSandbox `json:"sandboxes"`
+}
+
+// ComputeConfigurationDigest hashes the normalized target configuration while
+// excluding per-run names, IDs, timestamps, and the runtime version. Re-running
+// the same configuration therefore produces the same digest.
+func ComputeConfigurationDigest(obs Observation) (string, error) {
+	if obs.Runtime == "" {
+		return "", errors.New("observation has no runtime")
+	}
+	imageDigest, err := NormalizeDigest(obs.ImageDigest)
+	if err != nil {
+		return "", fmt.Errorf("observation image digest: %w", err)
+	}
+	if len(obs.Sandboxes) == 0 {
+		return "", errors.New("observation has no sandboxes")
+	}
+
+	canonical := canonicalConfiguration{Runtime: obs.Runtime, Image: imageDigest}
+	for _, sandbox := range obs.Sandboxes {
+		item := canonicalSandbox{
+			ImageID:        imageDigest,
+			Command:        append([]string(nil), sandbox.Command...),
+			User:           sandbox.User,
+			ReadonlyRootfs: sandbox.ReadonlyRootfs,
+			Privileged:     sandbox.Privileged,
+			Mounts:         make([]canonicalMount, 0, len(sandbox.Mounts)),
+			Devices:        append([]Device(nil), sandbox.Devices...),
+			Networks:       make([]canonicalNetwork, 0, len(sandbox.Networks)),
+			SecurityOpt:    append([]string(nil), sandbox.SecurityOpt...),
+			CapDrop:        append([]string(nil), sandbox.CapDrop...),
+			CapAdd:         append([]string(nil), sandbox.CapAdd...),
+			PidsLimit:      sandbox.PidsLimit,
+			Memory:         sandbox.Memory,
+			NanoCPUs:       sandbox.NanoCPUs,
+		}
+		if sandbox.ImageID != "" {
+			id, err := NormalizeDigest(sandbox.ImageID)
+			if err != nil {
+				return "", fmt.Errorf("sandbox %q image digest: %w", sandbox.Name, err)
+			}
+			item.ImageID = id
+		}
+		for _, mount := range sandbox.Mounts {
+			item.Mounts = append(item.Mounts, canonicalMount{
+				Type: mount.Type, Name: mount.Name, Source: mount.Source,
+				Destination: mount.Destination, RW: mount.RW,
+			})
+		}
+		sort.Slice(item.Mounts, func(i, j int) bool {
+			return fmt.Sprint(item.Mounts[i]) < fmt.Sprint(item.Mounts[j])
+		})
+		sort.Slice(item.Devices, func(i, j int) bool {
+			return fmt.Sprint(item.Devices[i]) < fmt.Sprint(item.Devices[j])
+		})
+		sort.Strings(item.SecurityOpt)
+		sort.Strings(item.CapDrop)
+		sort.Strings(item.CapAdd)
+		networkNames := make(map[string]struct{}, len(sandbox.Networks))
+		for _, network := range sandbox.Networks {
+			networkNames[network.Name] = struct{}{}
+			item.Networks = append(item.Networks, canonicalNetwork{Driver: network.Driver, Internal: network.Internal})
+		}
+		sort.Slice(item.Networks, func(i, j int) bool {
+			return fmt.Sprint(item.Networks[i]) < fmt.Sprint(item.Networks[j])
+		})
+		if _, generated := networkNames[sandbox.NetworkMode]; generated {
+			item.NetworkMode = "attached"
+		} else {
+			item.NetworkMode = sandbox.NetworkMode
+		}
+		canonical.Sandboxes = append(canonical.Sandboxes, item)
+	}
+	sort.Slice(canonical.Sandboxes, func(i, j int) bool {
+		left, _ := json.Marshal(canonical.Sandboxes[i])
+		right, _ := json.Marshal(canonical.Sandboxes[j])
+		return string(left) < string(right)
+	})
+
+	encoded, err := json.Marshal(canonical)
+	if err != nil {
+		return "", fmt.Errorf("encode canonical configuration: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}

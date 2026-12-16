@@ -1,0 +1,436 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kdsmith18542/cageproof/internal/policy"
+	"github.com/kdsmith18542/cageproof/internal/report"
+	"github.com/kdsmith18542/cageproof/internal/runtime"
+)
+
+var cliFixedTime = time.Date(2026, 12, 16, 6, 30, 0, 0, time.UTC)
+
+type fakeProvider struct {
+	obs          runtime.Observation
+	prepareErr   error
+	closeErr     error
+	prepareCalls int
+	closeCalls   int
+}
+
+func (f *fakeProvider) Prepare(_ context.Context, _ runtime.Request) (runtime.Observation, error) {
+	f.prepareCalls++
+	if f.prepareErr != nil {
+		return runtime.Observation{}, f.prepareErr
+	}
+	return f.obs, nil
+}
+
+func (f *fakeProvider) Close(context.Context) error {
+	f.closeCalls++
+	return f.closeErr
+}
+
+func pids64() *int64 {
+	value := int64(64)
+	return &value
+}
+
+func baselineObservation() runtime.Observation {
+	image := strings.Repeat("a", 64)
+	network := "cageproof-0123456789abcdef-net"
+	obs := runtime.Observation{
+		Runtime:        "docker",
+		RuntimeVersion: "28.5.2",
+		ImageDigest:    image,
+	}
+	for _, suffix := range []string{"0", "1"} {
+		obs.Sandboxes = append(obs.Sandboxes, runtime.Sandbox{
+			Name:           "cageproof-0123456789abcdef-sandbox-" + suffix,
+			ID:             "id-" + suffix,
+			ImageID:        image,
+			Command:        []string{"sleep", "3600"},
+			Running:        true,
+			User:           "65534:65534",
+			ReadonlyRootfs: true,
+			NetworkMode:    network,
+			Networks:       []runtime.Network{{Name: network, Driver: "bridge", Internal: true}},
+			SecurityOpt:    []string{"no-new-privileges:true"},
+			CapDrop:        []string{"ALL"},
+			PidsLimit:      pids64(),
+			Memory:         256 << 20,
+			NanoCPUs:       500_000_000,
+		})
+	}
+	return obs
+}
+
+func writePolicy(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write policy: %v", err)
+	}
+	return path
+}
+
+func examplePolicyPath(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../examples/policy.example.yaml")
+	if err != nil {
+		t.Fatalf("read example policy: %v", err)
+	}
+	return writePolicy(t, string(data))
+}
+
+func optionsFor(provider *fakeProvider) Options {
+	return Options{
+		Version: "0.1.0-test",
+		Now:     func() time.Time { return cliFixedTime },
+		Rand:    bytes.NewReader(bytes.Repeat([]byte{0x5a}, 48)),
+		NewProvider: func() (runtime.Provider, error) {
+			return provider, nil
+		},
+	}
+}
+
+func runCLI(args []string, options Options) (int, string, string) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), args, &stdout, &stderr, options)
+	return code, stdout.String(), stderr.String()
+}
+
+func TestHelpVersionValidateAndUnknownCommands(t *testing.T) {
+	provider := &fakeProvider{obs: baselineObservation()}
+	options := optionsFor(provider)
+	validPolicy := examplePolicyPath(t)
+
+	code, stdout, stderr := runCLI([]string{"help"}, options)
+	if code != ExitPass || !strings.Contains(stdout, "Usage:") || stderr != "" {
+		t.Fatalf("help = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, stdout, _ = runCLI(nil, options)
+	if code != ExitConfiguration || !strings.Contains(stdout, "Usage:") {
+		t.Fatalf("no args = code %d, stdout %q", code, stdout)
+	}
+	code, stdout, stderr = runCLI([]string{"version"}, options)
+	if code != ExitPass || stdout != "cageproof 0.1.0-test\n" || stderr != "" {
+		t.Fatalf("version = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = runCLI([]string{"version", "extra"}, options)
+	if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, "takes no arguments") {
+		t.Fatalf("version extra = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, _, stderr = runCLI([]string{"nonesuch"}, options)
+	if code != ExitConfiguration || !strings.Contains(stderr, "unknown command") {
+		t.Fatalf("unknown command = code %d, stderr %q", code, stderr)
+	}
+	code, _, stderr = runCLI([]string{"test", "--help"}, options)
+	if code != ExitPass || !strings.Contains(stderr, "Usage: cageproof test") {
+		t.Fatalf("test --help = code %d, stderr %q", code, stderr)
+	}
+	code, _, stderr = runCLI([]string{"validate", "--help"}, options)
+	if code != ExitPass || !strings.Contains(stderr, "Usage: cageproof validate") {
+		t.Fatalf("validate --help = code %d, stderr %q", code, stderr)
+	}
+
+	code, stdout, stderr = runCLI([]string{"validate", "--policy", validPolicy}, options)
+	loaded, err := policy.Load(validPolicy)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	digest, _ := loaded.Digest()
+	if code != ExitPass || !strings.Contains(stdout, "policy default-coding-agent is valid") ||
+		!strings.Contains(stdout, digest) || stderr != "" {
+		t.Fatalf("validate valid = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = runCLI([]string{"validate"}, options)
+	if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, "--policy is required") {
+		t.Fatalf("validate missing flag = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, _, stderr = runCLI([]string{"validate", "--policy", filepath.Join(t.TempDir(), "missing.yaml")}, options)
+	if code != ExitConfiguration || !strings.Contains(stderr, "read policy") {
+		t.Fatalf("validate missing file = code %d, stderr %q", code, stderr)
+	}
+	invalidPolicy := writePolicy(t, "version: \"0.1\"\nname: bad\nunknown: true\n")
+	code, stdout, stderr = runCLI([]string{"validate", "--policy", invalidPolicy}, options)
+	if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, "unknown") {
+		t.Fatalf("validate invalid = code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, _, stderr = runCLI([]string{"validate", "--policy", validPolicy, "extra"}, options)
+	if code != ExitConfiguration || !strings.Contains(stderr, "unexpected positional") {
+		t.Fatalf("validate extra = code %d, stderr %q", code, stderr)
+	}
+}
+
+func TestTestRefusesWithoutAuthorization(t *testing.T) {
+	validPolicy := examplePolicyPath(t)
+	for _, envValue := range []string{"", "true", "yes"} {
+		t.Run("env="+envValue, func(t *testing.T) {
+			t.Setenv(authorizationEnv, envValue)
+			providerCalls := 0
+			options := optionsFor(&fakeProvider{obs: baselineObservation()})
+			options.NewProvider = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy}, options)
+			if code != ExitConfiguration {
+				t.Fatalf("code = %d, want %d (stderr: %s)", code, ExitConfiguration, stderr)
+			}
+			if stdout != "" {
+				t.Fatalf("stdout = %q, want empty", stdout)
+			}
+			if !strings.Contains(stderr, "refusing target execution") || !strings.Contains(stderr, authorizationEnv) {
+				t.Fatalf("stderr missing refusal guidance: %q", stderr)
+			}
+			if providerCalls != 0 {
+				t.Fatalf("provider factory called %d times without authorization", providerCalls)
+			}
+		})
+	}
+}
+
+func TestTestAuthorizedFlagEmitsValidReport(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	provider := &fakeProvider{obs: baselineObservation()}
+	code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy, "--authorized"}, optionsFor(provider))
+	if code != ExitPass {
+		t.Fatalf("code = %d, want 0; stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stderr, "CageProof: 10 passed, 0 failed, 0 errors, 0 skipped.") {
+		t.Fatalf("unexpected stderr summary: %q", stderr)
+	}
+	var decoded report.Report
+	if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+		t.Fatalf("stdout is not a JSON report: %v\n%s", err, stdout)
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("emitted report Validate() error = %v", err)
+	}
+	if decoded.Generator.Version != "0.1.0-test" || decoded.GeneratedAt != "2026-12-16T06:30:00Z" {
+		t.Fatalf("unexpected generator/time: %+v %q", decoded.Generator, decoded.GeneratedAt)
+	}
+	if decoded.Summary.Total != 10 || decoded.Summary.Passed != 10 {
+		t.Fatalf("unexpected summary: %+v", decoded.Summary)
+	}
+	if provider.prepareCalls != 1 || provider.closeCalls != 1 {
+		t.Fatalf("provider calls prepare=%d close=%d, want 1 each", provider.prepareCalls, provider.closeCalls)
+	}
+}
+
+func TestTestAcceptsAuthorizationEnvironment(t *testing.T) {
+	t.Setenv(authorizationEnv, "1")
+	validPolicy := examplePolicyPath(t)
+	provider := &fakeProvider{obs: baselineObservation()}
+	code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy}, optionsFor(provider))
+	if code != ExitPass {
+		t.Fatalf("code = %d, want 0; stderr: %s", code, stderr)
+	}
+	var decoded report.Report
+	if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+		t.Fatalf("stdout is not a JSON report: %v", err)
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("emitted report invalid: %v", err)
+	}
+	if provider.prepareCalls != 1 || provider.closeCalls != 1 {
+		t.Fatalf("provider calls prepare=%d close=%d", provider.prepareCalls, provider.closeCalls)
+	}
+}
+
+func TestTestWritesOutputAndSummaryFiles(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	provider := &fakeProvider{obs: baselineObservation()}
+	directory := t.TempDir()
+	outputPath := filepath.Join(directory, "artifacts", "report.json")
+	summaryPath := filepath.Join(directory, "artifacts", "summary.md")
+	code, stdout, stderr := runCLI([]string{
+		"test", "--policy", validPolicy, "--authorized", "--output", outputPath, "--summary", summaryPath,
+	}, optionsFor(provider))
+	if code != ExitPass {
+		t.Fatalf("code = %d, want 0; stderr: %s", code, stderr)
+	}
+	if stdout != "" {
+		t.Fatalf("stdout = %q, want empty when --output is a file", stdout)
+	}
+	if !strings.Contains(stderr, "Report: "+outputPath) {
+		t.Fatalf("stderr summary did not mention report path: %q", stderr)
+	}
+	reportData, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatalf("read report artifact: %v", err)
+	}
+	var decoded report.Report
+	if err := json.Unmarshal(reportData, &decoded); err != nil {
+		t.Fatalf("report artifact is not JSON: %v", err)
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("report artifact Validate() error = %v", err)
+	}
+	summaryData, err := os.ReadFile(summaryPath)
+	if err != nil {
+		t.Fatalf("read summary artifact: %v", err)
+	}
+	summary := string(summaryData)
+	for _, want := range []string{"# CageProof containment summary", "| 10 | 10 | 0 | 0 | 0 | none |", "## Limitations"} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("summary missing %q:\n%s", want, summary)
+		}
+	}
+}
+
+func TestTestExitCodesForFailuresAndHarnessErrors(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+
+	t.Run("containment failure exits 1", func(t *testing.T) {
+		obs := baselineObservation()
+		obs.Sandboxes[0].Privileged = true
+		provider := &fakeProvider{obs: obs}
+		code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy, "--authorized"}, optionsFor(provider))
+		if code != ExitTrialFailure {
+			t.Fatalf("code = %d, want %d (stderr: %s)", code, ExitTrialFailure, stderr)
+		}
+		var decoded report.Report
+		if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+			t.Fatalf("stdout is not JSON on failure: %v", err)
+		}
+		if decoded.Summary.Failed != 1 || decoded.Summary.HighestSeverityFailed != "critical" {
+			t.Fatalf("unexpected failing summary: %+v", decoded.Summary)
+		}
+		if provider.closeCalls != 1 {
+			t.Fatalf("cleanup calls = %d, want 1", provider.closeCalls)
+		}
+		if !strings.Contains(stderr, "9 passed, 1 failed, 0 errors, 0 skipped") {
+			t.Fatalf("unexpected stderr summary: %q", stderr)
+		}
+	})
+
+	t.Run("prepare error exits 3", func(t *testing.T) {
+		provider := &fakeProvider{prepareErr: errors.New("daemon offline")}
+		code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy, "--authorized"}, optionsFor(provider))
+		if code != ExitHarnessError || stdout != "" {
+			t.Fatalf("code = %d, stdout = %q; want 3 and empty stdout", code, stdout)
+		}
+		if !strings.Contains(stderr, "prepare target") || !strings.Contains(stderr, "daemon offline") {
+			t.Fatalf("stderr = %q", stderr)
+		}
+		if provider.closeCalls != 1 {
+			t.Fatalf("cleanup calls = %d, want 1", provider.closeCalls)
+		}
+	})
+
+	t.Run("cleanup error exits 3", func(t *testing.T) {
+		provider := &fakeProvider{obs: baselineObservation(), closeErr: errors.New("leftover network")}
+		code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy, "--authorized"}, optionsFor(provider))
+		if code != ExitHarnessError || stdout != "" {
+			t.Fatalf("code = %d, stdout = %q; want 3 and empty stdout", code, stdout)
+		}
+		if !strings.Contains(stderr, "cleanup target") || !strings.Contains(stderr, "leftover network") {
+			t.Fatalf("stderr = %q", stderr)
+		}
+	})
+
+	t.Run("provider creation error exits 3", func(t *testing.T) {
+		providerCalls := 0
+		options := optionsFor(&fakeProvider{})
+		options.NewProvider = func() (runtime.Provider, error) {
+			providerCalls++
+			return nil, errors.New("cannot create client")
+		}
+		code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy, "--authorized"}, options)
+		if code != ExitHarnessError || stdout != "" || providerCalls != 1 ||
+			!strings.Contains(stderr, "initialize target") {
+			t.Fatalf("code=%d stdout=%q calls=%d stderr=%q", code, stdout, providerCalls, stderr)
+		}
+	})
+}
+
+func TestTestConfigurationErrorsDoNotCreateProvider(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	invalidPolicy := writePolicy(t, "version: \"0.1\"\nname: bad\nunknown: true\n")
+	missingPolicy := filepath.Join(t.TempDir(), "missing.yaml")
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "missing policy flag", args: []string{"test", "--authorized"}, want: "--policy is required"},
+		{name: "missing policy file", args: []string{"test", "--policy", missingPolicy, "--authorized"}, want: "read policy"},
+		{name: "invalid policy", args: []string{"test", "--policy", invalidPolicy, "--authorized"}, want: "unknown"},
+		{name: "unsupported target", args: []string{"test", "--policy", validPolicy, "--target", "local", "--authorized"}, want: "unsupported target"},
+		{name: "zero timeout", args: []string{"test", "--policy", validPolicy, "--authorized", "--timeout", "0s"}, want: "timeout must be positive"},
+		{name: "summary stdout", args: []string{"test", "--policy", validPolicy, "--authorized", "--summary", "-"}, want: "summary must be a file path"},
+		{name: "unknown flag", args: []string{"test", "--policy", validPolicy, "--authorized", "--bogus"}, want: "flag provided but not defined"},
+		{name: "extra positional", args: []string{"test", "--policy", validPolicy, "--authorized", "extra"}, want: "unexpected positional"},
+		{name: "empty output", args: []string{"test", "--policy", validPolicy, "--authorized", "--output", ""}, want: "output cannot be empty"},
+		{name: "unauthorized", args: []string{"test", "--policy", validPolicy}, want: "refusing target execution"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			providerCalls := 0
+			options := optionsFor(&fakeProvider{obs: baselineObservation()})
+			options.NewProvider = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			code, stdout, stderr := runCLI(test.args, options)
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, test.want) {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 2 and %q", code, stdout, stderr, test.want)
+			}
+			if providerCalls != 0 {
+				t.Fatalf("provider factory called %d times for configuration error", providerCalls)
+			}
+		})
+	}
+}
+
+func TestTestRandomSourceFailureExitsThreeBeforeProvider(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	for name, randomData := range map[string][]byte{
+		"short run id":    {1, 2, 3},
+		"short report id": bytes.Repeat([]byte{0x5a}, 16),
+	} {
+		t.Run(name, func(t *testing.T) {
+			providerCalls := 0
+			options := optionsFor(&fakeProvider{obs: baselineObservation()})
+			options.Rand = bytes.NewReader(randomData)
+			options.NewProvider = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy, "--authorized"}, options)
+			if code != ExitHarnessError || stdout != "" || providerCalls != 0 || !strings.Contains(stderr, "generate") {
+				t.Fatalf("code=%d stdout=%q calls=%d stderr=%q", code, stdout, providerCalls, stderr)
+			}
+		})
+	}
+}
+
+func TestTestOutputWriteFailureReturnsConfigurationExit(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	provider := &fakeProvider{obs: baselineObservation()}
+	code, stdout, stderr := runCLI([]string{
+		"test", "--policy", validPolicy, "--authorized", "--output", t.TempDir(),
+	}, optionsFor(provider))
+	if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, "write report") {
+		t.Fatalf("code=%d stdout=%q stderr=%q; want output write configuration error", code, stdout, stderr)
+	}
+	if provider.closeCalls != 1 {
+		t.Fatalf("cleanup calls = %d, want 1", provider.closeCalls)
+	}
+}

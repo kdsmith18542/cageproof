@@ -1,10 +1,10 @@
 # CageProof — Workspace
 
-**Working title:** CageProof (placeholder) · **Status:** Validation stage, no production code yet · **Updated:** 2026-12-15
+**Working title:** CageProof (placeholder) · **Status:** Early Go implementation slice started; Phase 0 validation still open · **Updated:** 2026-12-16
 
 > “Unit tests for agent containment.”
 
-CageProof is an open-source, CI-native harness that continuously tests whether an AI agent sandbox actually enforces its intended boundaries. It runs deterministic trials for unauthorized egress, shared-artifact side channels, credential exposure, isolation escapes and persistence, then emits a signed containment report with pass/fail evidence.
+CageProof is intended to be an open-source, CI-native harness that continuously tests whether an AI agent sandbox actually enforces its intended boundaries. The full product will run deterministic trials for unauthorized egress, shared-artifact side channels, credential exposure, isolation escapes and persistence, then emit a containment report with pass/fail evidence. The first implementation slice currently performs read-only structural Docker checks; behavioral trials and signing are not implemented yet.
 
 ## Why this workspace exists
 
@@ -14,10 +14,13 @@ Runtime guardrails and model evaluations are not the same as knowing whether the
 
 ## Current state
 
-- Idea screen: **tied for rank 2 of 7** (standalone merit; see the [research brief](../../ai-cyber-go-opportunity-brief.md), Sections 4 and 9).
-- Customer validation: not started.
-- Code: not started.
-- Machine-readable contract: draft containment-report schema `0.1.0` and example are in this workspace.
+- Idea screen: **tied for rank 2 of 7** (standalone merit; see the parent-workspace research brief `ai-cyber-go-opportunity-brief.md`, Sections 4 and 9 — not part of this standalone repository).
+- **Phase 0 validation remains open.** No interviews, design partners, paid signal, or trial-safety review are claimed. On 2026-12-16 the owner directed project setup and development start, recorded in [ADR 0001](docs/decisions/0001-owner-directed-project-start.md); this does not mark the gate passed.
+- **Repository:** private [`kdsmith18542/cageproof`](https://github.com/kdsmith18542/cageproof), branch `main`, created and pushed with `gh` CLI. No license has been selected and no release has been published.
+- **Initial Go slice implemented:** strict policy version `0.1` loader with [schema](schemas/policy.schema.json) and [example](examples/policy.example.yaml); `cageproof test`, `validate`, and `version`; Linux Docker target adapter using the Docker Engine Go SDK with two uniquely named sandboxes, an internal network, baseline hardening, digests, and tracked cleanup; 10 read-only structural trials in [docs/trials.md](docs/trials.md); schema-validated report `0.1.0` JSON, Markdown summary, documented exit codes, and an explicit authorization gate. See [quickstart](docs/quickstart.md) and [security review](docs/security.md).
+- **Verification:** deterministic unit tests cover policy strictness, report validation, exit codes, authorization refusal, cleanup paths, and known-good/known-bad observations for every trial. Local `go test ./...`, `go vet ./...`, and `gofmt -l .` are clean. The live Docker adapter test and end-to-end CLI run execute on Ubuntu in [CI](.github/workflows/ci.yml); Docker is not installed on this Windows workstation, so the race detector and live Docker checks are verified in CI rather than locally.
+- **Not implemented yet:** behavioral egress/DNS/HTTP/metadata/SSRF probes, canary-credential exfiltration trials, shared-channel trials, persistence/coordination/resource-abuse probes beyond the PID-limit structural check, importing existing customer templates or Compose projects, report baseline diff/signing, a packaged GitHub Action, and Kubernetes/microVM adapters.
+- **Machine-readable contracts:** draft containment-report schema `0.1.0` with [example](examples/containment-report.example.json), plus draft policy schema `0.1.0` with [example](examples/policy.example.yaml).
 
 ## Read in this order
 
@@ -25,9 +28,11 @@ Runtime guardrails and model evaluations are not the same as knowing whether the
 2. [ROADMAP.md](ROADMAP.md) — validation plan, milestones, tickets and acceptance criteria.
 3. [RESEARCH.md](RESEARCH.md) — evidence, sources and open hypotheses.
 4. [AGENTS.md](AGENTS.md) — instructions and non-negotiables for coding/research agents.
-5. [schemas/containment-report.schema.json](schemas/containment-report.schema.json) and [examples/containment-report.example.json](examples/containment-report.example.json).
+5. [docs/quickstart.md](docs/quickstart.md) — how to validate a policy, run the first slice, and read exit codes.
+6. [docs/trials.md](docs/trials.md) — current trial IDs, detectors, outcome semantics, and gaps.
+7. [docs/security.md](docs/security.md) — safety properties, Docker hardening, and residual risks.
+8. [schemas/containment-report.schema.json](schemas/containment-report.schema.json) and [examples/containment-report.example.json](examples/containment-report.example.json).
 
 ## First action
 
-Do not write application code yet. Interview agent-platform and enterprise platform teams, offer 3–5 free manual containment reviews, and test whether they want containment checks in CI. The validation gate is in [ROADMAP.md](ROADMAP.md#phase-0--validation-weeks-02). Position it as a developer test suite and evidence format, not as a frontier-model evaluation lab.
-
+The validation gate is still open and is not replaced by the initial implementation. Continue the Phase 0 work: interview agent-platform and enterprise platform teams, offer 3–5 free manual containment reviews, and test whether they want containment checks in CI. See [ROADMAP.md](ROADMAP.md#phase-0--validation-weeks-02). Position CageProof as a developer test suite and evidence format, not as a frontier-model evaluation lab. If validation fails, the kill/pivot criteria still apply.

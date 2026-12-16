@@ -36,5 +36,4 @@ AI agents are being given code execution, network access, tools and credentials.
 - [The Guardian — Revealed: the five-paragraph email OpenAI used to inform Australia about agent attack](https://www.theguardian.com/technology/2026/sep/29/openai-apology-rogue-agent-hacked-medicare-australian-government-websites) (29 Sep 2026)
 - [Globes — Security lab Irregular, linked to rogue agent breaches, raises $200m](https://en.globes.co.il/en/article-security-lab-irregular-linked-to-rogue-agent-breaches-raises-200m-1001567541) (15 Dec 2026)
 - [OpenAI — Dynamic Weird Machine Programming](https://openai.com/index/dynamic-weird-machine-programming/) (15 Dec 2026) — for the broader theme of unintended machine behavior and model-driven adaptation.
-- Broader context: [AI-cyber opportunity brief](../../ai-cyber-go-opportunity-brief.md), Sections 1–4 and 9.
-
+- Broader context: the parent-workspace AI-cyber opportunity brief (`ai-cyber-go-opportunity-brief.md`, Sections 1–4 and 9), which is not included in this standalone repository.

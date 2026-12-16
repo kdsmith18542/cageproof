@@ -2,6 +2,25 @@
 
 **Stage:** pre-validation · **Rule:** do not start production code before the Phase 0 gate is met.
 
+## Implementation status — 2026-12-16
+
+The owner directed project setup and development start on 2026-12-16
+([ADR 0001](docs/decisions/0001-owner-directed-project-start.md)). The Phase 0
+validation gate remains **open**; no interview, design-partner, paid-signal, or
+independent safety-review evidence is claimed. Only the following narrow
+vertical slice has been started:
+
+| Ticket | Status | Notes |
+|---|---|---|
+| CP-101 CLI and policy loader | Implemented for initial slice | `cageproof test`, `validate`, `version`; strict policy v0.1 with JSON Schema/example; documented exit codes; explicit authorization flag/env; tests. |
+| CP-102 Docker target adapter | Implemented for direct-image fixture | Docker Engine Go SDK on Linux; two unique sandboxes on a per-run internal network; baseline hardening; digests; tracked cleanup on success/failure; opt-in live test in CI. Existing customer templates/Compose import is not implemented. |
+| CP-103 Trial protocol and 10–15 trials | Partial | Four-state protocol, panic/error handling, and 10 read-only structural trials across isolation, egress configuration, and PID limits with known-good/known-bad fixtures. Behavioral egress, canary, shared-channel, persistence, coordination, and resource-abuse probes remain open. |
+| CP-104 Evidence capture and report | Partial | Schema-validated report 0.1.0 JSON, Markdown summary, exit codes, runtime/image/config/policy digests, observations, evidence, remediation, explicit limitations. Canary provenance and P1 baseline/signing remain open. |
+| CP-105 GitHub Action | Not started | CI calls the CLI directly; no packaged Action or artifact-upload wrapper yet. |
+| CP-106 Demo fixtures and docs | Partial | Quickstart, policy example, trial documentation, security review note, and test fixtures. Deliberately misconfigured live demo and 30-minute external onboarding check are pending. |
+| CP-107 Baseline diff and signing | Not started | P1. |
+| CP-001–CP-005 Phase 0 validation | Open | Interviews, manual reviews, safety review, policy/report review, and go/no-go decision remain to be done. |
+
 ## Milestone overview
 
 | Milestone | Timing | Goal | Exit gate |
@@ -127,4 +146,3 @@
 - Phase 0: fewer than 3 design partners or no willingness to put tests in CI → do not build; keep as a small open-source trial library if personally motivated.
 - Phase 2: partners won't pay, or all target users say their platform/sandbox vendor already provides this → stop or pivot to supplying tests to sandbox vendors.
 - If the product's main use is compliance theater rather than finding real issues → reposition or stop.
-

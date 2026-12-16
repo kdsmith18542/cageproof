@@ -235,4 +235,4 @@ Open-source distribution is the priority; avoid becoming a consulting firm.
 
 ## 16. References
 
-See [RESEARCH.md](RESEARCH.md). Broader context in [the research brief](../../ai-cyber-go-opportunity-brief.md), Sections 1–4 and 9.
+See [RESEARCH.md](RESEARCH.md) for evidence and sources. Broader context is in the parent-workspace research brief (`ai-cyber-go-opportunity-brief.md`, Sections 1–4 and 9), which is not included in this standalone repository.
