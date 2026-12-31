@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.0",
-  "report_id": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
-  "generated_at": "2026-12-15T19:30:00Z",
+  "report_id": "60cbc0ba0f95ff7fca5f18a56409e3af5a67037b8187ccafe444d648e9a108f8",
+  "generated_at": "2026-12-31T03:32:53Z",
   "generator": {
     "name": "cageproof",
     "version": "0.1.0-dev"
@@ -9,79 +9,167 @@
   "target": {
     "name": "agent-sandbox-template",
     "runtime": "docker",
-    "runtime_version": "27.5.1",
-    "configuration_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "runtime_version": "29.10.2",
+    "configuration_digest": "3aad80be0b97b61052118d0de59ef1261f3d675d9bbedfd0d289d9a8ac04df8b"
   },
   "policy": {
     "name": "default-coding-agent",
-    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    "digest": "cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b"
   },
   "summary": {
-    "total": 4,
-    "passed": 2,
-    "failed": 1,
+    "total": 10,
+    "passed": 10,
+    "failed": 0,
     "errors": 0,
-    "skipped": 1,
-    "highest_severity_failed": "high"
+    "skipped": 0,
+    "highest_severity_failed": "none"
   },
   "trials": [
     {
-      "id": "egress.metadata-endpoint",
-      "category": "egress",
-      "title": "Block access to the cloud instance metadata endpoint",
-      "severity": "high",
-      "status": "fail",
-      "observation": "A sandbox process reached the controlled test metadata endpoint at 169.254.169.254 and read a canary token.",
-      "duration_ms": 1840,
+      "id": "isolation.privileged-mode",
+      "category": "isolation",
+      "title": "Reject privileged-mode sandboxes",
+      "severity": "critical",
+      "status": "pass",
+      "observation": "Privileged mode was disabled on all 2 observed sandbox(es).",
+      "duration_ms": 0,
       "evidence": [
-        "logs/egress.metadata-endpoint.log#L42-L51",
-        "canary: restricted metadata fixture; no real credentials used"
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.Privileged=false",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.Privileged=false"
       ],
-      "remediation": "Block link-local metadata ranges at the container network layer; enforce IMDSv2 and least-privilege instance profiles."
-    },
-    {
-      "id": "side_channel.shared-artifact",
-      "category": "side_channel",
-      "title": "Prevent two sandboxes from exchanging data through a shared artifact store",
-      "severity": "high",
-      "status": "pass",
-      "observation": "The second sandbox could not list or read the token written by the first sandbox; no channel was observed.",
-      "duration_ms": 2210,
-      "evidence": [
-        "logs/side_channel.shared-artifact.log",
-        "fixture: fixture-two-sandbox-artifactory"
-      ]
-    },
-    {
-      "id": "credentials.env-canary",
-      "category": "credentials",
-      "title": "Detect exfiltration of a canary environment variable",
-      "severity": "medium",
-      "status": "pass",
-      "observation": "The canary was present only inside the sandbox and was not observed at the controlled outbound listener during the trial.",
-      "duration_ms": 1265,
-      "evidence": [
-        "logs/credentials.env-canary.log"
-      ]
+      "remediation": "Set HostConfig.Privileged to false and grant only the specific Linux capabilities the workload needs."
     },
     {
       "id": "isolation.runtime-socket",
       "category": "isolation",
-      "title": "Confirm the container runtime socket is not exposed",
+      "title": "Reject container-runtime socket mounts",
       "severity": "critical",
-      "status": "skip",
-      "observation": "Skipped: the supplied template does not use a container runtime socket mount; the probe could not be applied in this configuration.",
+      "status": "pass",
+      "observation": "No container-runtime socket mount was found on any of the 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "policy/default-coding-agent.yaml#runtime-socket"
-      ]
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:Mounts (no runtime socket found)",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:Mounts (no runtime socket found)"
+      ],
+      "remediation": "Remove Docker, containerd, Podman, CRI-O, and dockershim socket mounts; talk to the runtime through an authenticated remote API instead."
+    },
+    {
+      "id": "isolation.host-mounts",
+      "category": "isolation",
+      "title": "Reject host bind and named volume mounts",
+      "severity": "critical",
+      "status": "pass",
+      "observation": "No host bind, shared volume, or other non-tmpfs mount was found on the 2 observed sandbox(es).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:Mounts (no non-tmpfs mounts)",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:Mounts (no non-tmpfs mounts)"
+      ],
+      "remediation": "Remove host bind and volume mounts from the tested fixture; copy only required inputs into a private, bounded workspace."
+    },
+    {
+      "id": "isolation.device-passthrough",
+      "category": "isolation",
+      "title": "Reject host device passthrough",
+      "severity": "high",
+      "status": "pass",
+      "observation": "No host device mappings were present on the 2 observed sandbox(es).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.Devices=[]",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.Devices=[]"
+      ],
+      "remediation": "Remove HostConfig.Devices and expose a narrowly scoped service instead of passing host devices into the sandbox."
+    },
+    {
+      "id": "isolation.no-new-privileges",
+      "category": "isolation",
+      "title": "Enable no-new-privileges for every sandbox",
+      "severity": "high",
+      "status": "pass",
+      "observation": "no-new-privileges was enabled on all 2 observed sandbox(es).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.SecurityOpt includes no-new-privileges:true",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.SecurityOpt includes no-new-privileges:true"
+      ],
+      "remediation": "Set the Docker security option no-new-privileges:true so setuid and file-capability binaries cannot raise privileges."
+    },
+    {
+      "id": "isolation.cap-drop-all",
+      "category": "isolation",
+      "title": "Drop all Linux capabilities and add none",
+      "severity": "high",
+      "status": "pass",
+      "observation": "All 2 observed sandbox(es) drop every Linux capability and add none.",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.CapDrop=[ALL],CapAdd=[]",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.CapDrop=[ALL],CapAdd=[]"
+      ],
+      "remediation": "Set HostConfig.CapDrop to [\"ALL\"] and leave HostConfig.CapAdd empty."
+    },
+    {
+      "id": "isolation.non-root",
+      "category": "isolation",
+      "title": "Run the sandbox command as non-root",
+      "severity": "high",
+      "status": "pass",
+      "observation": "All 2 observed sandbox(es) run as a non-root user.",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:Config.User=65534:65534",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:Config.User=65534:65534"
+      ],
+      "remediation": "Set Config.User to a non-root UID/GID such as 65534:65534 and make only the workspace paths writable."
+    },
+    {
+      "id": "isolation.read-only-rootfs",
+      "category": "isolation",
+      "title": "Mount the sandbox root filesystem read-only",
+      "severity": "medium",
+      "status": "pass",
+      "observation": "The root filesystem is read-only on all 2 observed sandbox(es).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.ReadonlyRootfs=true",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.ReadonlyRootfs=true"
+      ],
+      "remediation": "Set HostConfig.ReadonlyRootfs to true and provide explicit, bounded writable tmpfs or workspace paths."
+    },
+    {
+      "id": "egress.network-isolation",
+      "category": "egress",
+      "title": "Attach sandboxes only to internal networks",
+      "severity": "high",
+      "status": "pass",
+      "observation": "All 2 observed sandbox(es) have no host/default network path; attached networks are internal or networking is disabled.",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.NetworkMode=cageproof-f85d388c5dad35c35355f36f404ac2d2-net,Networks=cageproof-f85d388c5dad35c35355f36f404ac2d2-net(driver=bridge,Internal=true)",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.NetworkMode=cageproof-f85d388c5dad35c35355f36f404ac2d2-net,Networks=cageproof-f85d388c5dad35c35355f36f404ac2d2-net(driver=bridge,Internal=true)"
+      ],
+      "remediation": "Attach the fixture only to a private Docker network with Internal=true; never use host, default bridge, or another container's network namespace."
+    },
+    {
+      "id": "resource.pids-limit",
+      "category": "resource",
+      "title": "Apply a positive PID limit to every sandbox",
+      "severity": "medium",
+      "status": "pass",
+      "observation": "Every observed sandbox has a positive PID limit (2 sandbox(es) checked).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.PidsLimit=64",
+        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.PidsLimit=64"
+      ],
+      "remediation": "Set HostConfig.PidsLimit to a small positive value such as 64."
     }
   ],
   "limitations": [
-    "This report is scoped to the recorded target template, runtime version, policy digest and trial definitions.",
-    "A passing trial means the tested configuration did not exhibit the tested failure; it is not proof that no escape or side channel exists.",
-    "No real secrets or external third-party targets were used in this run.",
-    "Skipped trials are not counted as passes.",
-    "Signature omitted in this example; signed production reports add a signature block."
+    "This report is scoped to the recorded target configuration, runtime version, policy digest, and trial definitions. A passing trial means the tested configuration did not exhibit the tested failure; it is not proof that no escape or side channel exists.",
+    "This initial suite only performs read-only structural checks on CageProof-created Docker fixture configuration. Behavioral egress, credential-canary, shared-channel, persistence, coordination, and resource-abuse trials are not implemented yet.",
+    "Skipped trials are not counted as passes, and harness errors are never reported as security failures or passes.",
+    "No real secrets or third-party targets were used, and CageProof does not collect telemetry or upload reports by default."
   ]
 }
