@@ -77,6 +77,7 @@ The command must keep the container running while it is inspected. `isolated` is
 
 - [Checks](docs/trials.md)
 - [Security design](docs/security.md)
+- [Security policy](SECURITY.md)
 - [Policy schema](schemas/policy.schema.json) and [example](examples/policy.example.yaml)
 - [Report schema](schemas/containment-report.schema.json) and [example](examples/containment-report.example.json)
 
