@@ -1,0 +1,30 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Local state and reports
+.cageproof/
+.env
+.env.*
+*.log
+reports/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local test scratch
+tmp/
+.tmp/
+
+
+# Local notes
+/.local-notes/
+/AGENTS.md
+/CLAUDE.md

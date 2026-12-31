@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-checks:
+    name: Go checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      - name: Test with race detector
+        run: go test -race ./...
+      - name: Validate example policy
+        run: go run ./cmd/cageproof validate --policy examples/policy.example.yaml
+
+  docker-live:
+    name: Docker live checks
+    needs: go-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Pull pinned test image
+        run: docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+      - name: Run live Docker adapter and suite tests
+        run: go test -tags live -p 1 -v ./internal/runtime/docker -run '^TestLive' -timeout 8m
+      - name: Run CageProof CLI end to end
+        run: |
+          mkdir -p reports
+          go run ./cmd/cageproof test \
+            --policy examples/policy.example.yaml \
+            --target docker \
+            --authorized \
+            --output reports/containment-report.json \
+            --summary reports/containment-summary.md
+      - name: Check generated report
+        run: |
+          test -s reports/containment-report.json
+          test -s reports/containment-summary.md
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/containment-report.json").read_text(encoding="utf-8"))
+          summary = report["summary"]
+          assert report["schema_version"] == "0.1.0"
+          assert summary["total"] == 10 and summary["passed"] == 10
+          assert summary["failed"] == 0 and summary["errors"] == 0
+          assert len(report["limitations"]) > 0
+          print(f"CageProof report valid: {summary}")
+          PY
+      - name: Upload live report artifact
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: cageproof-live-report
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
