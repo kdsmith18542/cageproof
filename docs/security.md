@@ -4,7 +4,7 @@ CageProof has not had an independent security review.
 
 ## Container settings
 
-CageProof applies these settings to both containers. A policy sets the image and command and cannot change them.
+`cageproof test` applies these settings to both containers. A policy sets the image and command and cannot change them.
 
 | Control | Setting |
 |---|---|
@@ -19,11 +19,13 @@ CageProof applies these settings to both containers. A policy sets the image and
 
 ## Behavior
 
-- **Authorization:** `test` requires `--authorized` or `CAGEPROOF_AUTHORIZED=1` before it contacts Docker.
-- **Code execution:** the containers run the policy's command, and the image's entrypoint if it has one. The checks themselves run nothing inside a container.
+- **Authorization:** `test` and `inspect` require `--authorized` or `CAGEPROOF_AUTHORIZED=1` before they contact Docker.
+- **Existing containers:** `inspect` uses only Docker API calls that read the daemon version, container configuration and network configuration. It does not create, start, stop, change or remove containers or networks, and runs nothing inside them.
+- **Code execution:** in `test`, the containers run the policy's command, and the image's entrypoint if it has one. The checks themselves run nothing inside a container.
 - **Network:** CageProof connects only to the Docker daemon. It does not pull images or upload reports.
 - **Environment:** host environment variables are not passed to the containers.
-- **Cleanup:** CageProof removes only the containers and network it created, including after a failed run. A cleanup failure exits with code 3.
+- **Report contents:** reports can include container names, users, network names, devices and mount paths. Environment variables, labels and commands of existing containers are not included, and an inline seccomp profile is replaced by its digest.
+- **Cleanup:** `test` removes only the containers and network it created, including after a failed run. A cleanup failure exits with code 3.
 - **Report validation:** each report is validated against the embedded schema before it is written.
 
 ## Trust assumptions

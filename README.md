@@ -7,22 +7,30 @@
 
 **Deterministic containment regression checks for AI-agent container sandboxes.**
 
-CageProof reads a strict policy that names a container image and command,
-creates two containers with a fixed set of hardened settings, inspects them
-with read-only checks and writes a schema-validated JSON report with evidence
-for each check. It is a Go command-line tool for local use and CI.
+CageProof applies read-only checks to Docker container settings and writes a
+schema-validated JSON report with evidence for each check. It can check
+containers that are already running, or test an image in two containers that it
+creates with a fixed set of hardened settings. It is a Go command-line tool for
+local use and CI.
 
 **Status:** early development (`0.1.0-dev`), no release yet. The policy and
 report formats may change.
 
 ## What it does
 
-Given a policy that names a container image and a command, `cageproof test`:
+Both commands apply the same 12 read-only [checks](docs/trials.md), covering
+privileges, mounts, devices, capabilities, user, namespaces, security profiles,
+root filesystem, network and PID limit. Both write a schema-validated JSON
+report and, optionally, a Markdown summary.
+
+`cageproof inspect` checks running containers that you name. It reads their
+configuration from Docker and does not create, change, stop or remove anything.
+
+`cageproof test` checks an image and command named in a policy:
 
 1. Creates a private internal Docker network and two containers from the image, using fixed hardened settings.
-2. Inspects the running containers and applies 10 read-only [checks](docs/trials.md), covering privileges, mounts, devices, capabilities, user, root filesystem, network and PID limit.
+2. Inspects the running containers.
 3. Removes the containers and the network.
-4. Writes a schema-validated JSON report and, optionally, a Markdown summary.
 
 The checks only read container configuration. CageProof does not pull images,
 run commands inside the containers, or probe network access, credential theft,
@@ -30,21 +38,52 @@ data exchange or escapes.
 
 ## Limitations
 
-- CageProof tests an image under its own container settings. It does not inspect existing containers, Compose projects or other sandbox definitions, so a pass says nothing about how the image is run elsewhere.
+- `cageproof test` runs an image under CageProof's own container settings, so a pass says nothing about how the image is run elsewhere. Use `cageproof inspect` for that.
+- `cageproof inspect` covers only the running containers you name, as they are configured at that moment. It does not read Compose files, Kubernetes manifests or other sandbox definitions.
+- Some settings are outside the checks. See [what the checks do not cover](docs/trials.md#not-covered).
 - The checks are structural and read-only. A pass is not proof that a sandbox cannot be escaped.
 - Reports are not signed and can be edited after they are written.
 - Docker with Linux containers is the only supported target; macOS and Windows builds exist but cannot run the Docker target in CI.
-- Live Docker tests run in CI on Linux x64 and Linux ARM64 only against the pinned example image. The checks have not had an independent security review.
+- Live Docker tests run in CI on Linux x64 and Linux ARM64 with the pinned example image. The checks have not had an independent security review.
 
 ## Quick start
 
-Requires Go 1.27.5 or later and a Docker Engine running Linux containers. CageProof does not pull images, so pull the example image first.
+Requires Go 1.27.5 or later and a Docker Engine running Linux containers.
 
 ```sh
 git clone https://github.com/kdsmith18542/cageproof.git
 cd cageproof
 go build -o bin/cageproof ./cmd/cageproof
+```
 
+### Check running containers
+
+Name one or more running containers, by name or ID. Flags come first.
+
+```sh
+./bin/cageproof inspect \
+  --authorized \
+  --output reports/containment-report.json \
+  --summary reports/containment-summary.md \
+  my-agent-1 my-agent-2
+```
+
+To check every running container in a Compose project:
+
+```sh
+./bin/cageproof inspect --authorized $(docker compose ps -q)
+```
+
+If any named container is missing or stopped, the command exits with code 3 and
+writes no report. `--name` sets the target name in the report. Reports can
+include container names, users, network names, devices and mount paths. They do
+not include environment variables, labels or commands.
+
+### Test an image
+
+CageProof does not pull images, so pull the example image first.
+
+```sh
 docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 
 ./bin/cageproof test \
@@ -54,6 +93,8 @@ docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb14
   --summary reports/containment-summary.md
 ```
 
+### Authorization
+
 `--authorized` confirms that you own the Docker environment or have permission
 to test it. Setting `CAGEPROOF_AUTHORIZED=1` has the same effect. Without
 either, CageProof exits with code 2 before contacting Docker. Without
@@ -61,6 +102,8 @@ either, CageProof exits with code 2 before contacting Docker. Without
 there is no telemetry.
 
 ## Policy
+
+`cageproof test` reads a policy file. `cageproof inspect` does not use one.
 
 ```yaml
 version: "0.1"
@@ -86,6 +129,7 @@ check a policy without running it:
 | Command | Purpose |
 |---|---|
 | `cageproof test` | Prepare isolated containers, run the containment suite and write a report |
+| `cageproof inspect` | Run the containment suite on containers that are already running and write a report |
 | `cageproof validate` | Strictly validate a policy YAML file and print its SHA-256 digest |
 | `cageproof version` | Print the build version |
 | `cageproof help` | Print usage |
@@ -103,7 +147,7 @@ check a policy without running it:
 
 | Page | Contents |
 |---|---|
-| [Checks](docs/trials.md) | The 10 read-only containment checks and their evidence |
+| [Checks](docs/trials.md) | The 12 read-only containment checks, their evidence and what they do not cover |
 | [Security design](docs/security.md) | Container settings, behavior and trust assumptions |
 | [Development](docs/development.md) | Layout, tests, live Docker gate, CI jobs, packages and releases |
 | [Security policy](SECURITY.md) | Reporting vulnerabilities, scope and expectations |

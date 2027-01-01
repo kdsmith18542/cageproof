@@ -18,8 +18,9 @@ const DefaultSandboxCount = 2
 
 var hex64 = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-// Provider provisions one fixture run. Close must release everything Prepare
-// created, including resources left behind by a failed Prepare.
+// Provider supplies the observation for one run, either by provisioning a
+// fixture or by reading existing containers. Close must release everything
+// Prepare created, including resources left behind by a failed Prepare.
 type Provider interface {
 	Prepare(ctx context.Context, req Request) (Observation, error)
 	Close(ctx context.Context) error
@@ -33,6 +34,8 @@ type Request struct {
 	Image        string
 	Command      []string
 	SandboxCount int
+	// Containers names existing containers to inspect instead of a fixture.
+	Containers []string
 }
 
 // Observation is the normalized, secret-free view of a prepared fixture.
@@ -63,6 +66,16 @@ type Sandbox struct {
 	PidsLimit      *int64    `json:"pids_limit"`
 	Memory         int64     `json:"memory"`
 	NanoCPUs       int64     `json:"nanocpus"`
+
+	DeviceRequests    []DeviceRequest `json:"device_requests"`
+	DeviceCgroupRules []string        `json:"device_cgroup_rules"`
+	PIDMode           string          `json:"pid_mode"`
+	IPCMode           string          `json:"ipc_mode"`
+	UTSMode           string          `json:"uts_mode"`
+	UserNSMode        string          `json:"userns_mode"`
+	// MaskedPaths and ReadonlyPaths are nil when the runtime did not report them.
+	MaskedPaths   []string `json:"masked_paths"`
+	ReadonlyPaths []string `json:"readonly_paths"`
 }
 
 type Mount struct {
@@ -77,6 +90,14 @@ type Device struct {
 	PathOnHost        string `json:"path_on_host"`
 	PathInContainer   string `json:"path_in_container"`
 	CgroupPermissions string `json:"cgroup_permissions"`
+}
+
+// DeviceRequest is a request for devices, such as GPUs, made to a device driver.
+type DeviceRequest struct {
+	Driver       string     `json:"driver"`
+	Count        int        `json:"count"`
+	DeviceIDs    []string   `json:"device_ids"`
+	Capabilities [][]string `json:"capabilities"`
 }
 
 type Network struct {
@@ -124,12 +145,29 @@ type canonicalSandbox struct {
 	PidsLimit      *int64             `json:"pids_limit"`
 	Memory         int64              `json:"memory"`
 	NanoCPUs       int64              `json:"nanocpus"`
+
+	DeviceRequests    []DeviceRequest `json:"device_requests"`
+	DeviceCgroupRules []string        `json:"device_cgroup_rules"`
+	PIDMode           string          `json:"pid_mode"`
+	IPCMode           string          `json:"ipc_mode"`
+	UTSMode           string          `json:"uts_mode"`
+	UserNSMode        string          `json:"userns_mode"`
+	MaskedPaths       []string        `json:"masked_paths"`
+	ReadonlyPaths     []string        `json:"readonly_paths"`
 }
 
 type canonicalConfiguration struct {
 	Runtime   string             `json:"runtime"`
 	Image     string             `json:"image_digest"`
 	Sandboxes []canonicalSandbox `json:"sandboxes"`
+}
+
+// canonicalMode drops the per-run container ID from a shared-namespace mode.
+func canonicalMode(mode string) string {
+	if strings.HasPrefix(mode, "container:") {
+		return "container"
+	}
+	return mode
 }
 
 // ComputeConfigurationDigest hashes the normalized target configuration while
@@ -164,6 +202,15 @@ func ComputeConfigurationDigest(obs Observation) (string, error) {
 			PidsLimit:      sandbox.PidsLimit,
 			Memory:         sandbox.Memory,
 			NanoCPUs:       sandbox.NanoCPUs,
+
+			DeviceRequests:    append([]DeviceRequest(nil), sandbox.DeviceRequests...),
+			DeviceCgroupRules: append([]string(nil), sandbox.DeviceCgroupRules...),
+			PIDMode:           canonicalMode(sandbox.PIDMode),
+			IPCMode:           canonicalMode(sandbox.IPCMode),
+			UTSMode:           canonicalMode(sandbox.UTSMode),
+			UserNSMode:        canonicalMode(sandbox.UserNSMode),
+			MaskedPaths:       append([]string(nil), sandbox.MaskedPaths...),
+			ReadonlyPaths:     append([]string(nil), sandbox.ReadonlyPaths...),
 		}
 		if sandbox.ImageID != "" {
 			id, err := NormalizeDigest(sandbox.ImageID)
@@ -184,7 +231,9 @@ func ComputeConfigurationDigest(obs Observation) (string, error) {
 		sort.Slice(item.Devices, func(i, j int) bool {
 			return fmt.Sprint(item.Devices[i]) < fmt.Sprint(item.Devices[j])
 		})
-		sort.Strings(item.SecurityOpt)
+		// SecurityOpt keeps its order because the last repeated option wins.
+		sort.Strings(item.MaskedPaths)
+		sort.Strings(item.ReadonlyPaths)
 		sort.Strings(item.CapDrop)
 		sort.Strings(item.CapAdd)
 		networkNames := make(map[string]struct{}, len(sandbox.Networks))
@@ -198,7 +247,7 @@ func ComputeConfigurationDigest(obs Observation) (string, error) {
 		if _, generated := networkNames[sandbox.NetworkMode]; generated {
 			item.NetworkMode = "attached"
 		} else {
-			item.NetworkMode = sandbox.NetworkMode
+			item.NetworkMode = canonicalMode(sandbox.NetworkMode)
 		}
 		canonical.Sandboxes = append(canonical.Sandboxes, item)
 	}

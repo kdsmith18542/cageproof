@@ -24,10 +24,12 @@ type fakeProvider struct {
 	closeErr     error
 	prepareCalls int
 	closeCalls   int
+	lastRequest  runtime.Request
 }
 
-func (f *fakeProvider) Prepare(_ context.Context, _ runtime.Request) (runtime.Observation, error) {
+func (f *fakeProvider) Prepare(_ context.Context, request runtime.Request) (runtime.Observation, error) {
 	f.prepareCalls++
+	f.lastRequest = request
 	if f.prepareErr != nil {
 		return runtime.Observation{}, f.prepareErr
 	}
@@ -68,6 +70,9 @@ func baselineObservation() runtime.Observation {
 			PidsLimit:      pids64(),
 			Memory:         256 << 20,
 			NanoCPUs:       500_000_000,
+			IPCMode:        "private",
+			MaskedPaths:    []string{"/proc/kcore"},
+			ReadonlyPaths:  []string{"/proc/sys"},
 		})
 	}
 	return obs
@@ -207,7 +212,7 @@ func TestTestAuthorizedFlagEmitsValidReport(t *testing.T) {
 	if code != ExitPass {
 		t.Fatalf("code = %d, want 0; stderr: %s", code, stderr)
 	}
-	if !strings.Contains(stderr, "CageProof: 10 passed, 0 failed, 0 errors, 0 skipped.") {
+	if !strings.Contains(stderr, "CageProof: 12 passed, 0 failed, 0 errors, 0 skipped.") {
 		t.Fatalf("unexpected stderr summary: %q", stderr)
 	}
 	var decoded report.Report
@@ -220,7 +225,7 @@ func TestTestAuthorizedFlagEmitsValidReport(t *testing.T) {
 	if decoded.Generator.Version != "0.1.0-test" || decoded.GeneratedAt != "2026-12-16T06:30:00Z" {
 		t.Fatalf("unexpected generator/time: %+v %q", decoded.Generator, decoded.GeneratedAt)
 	}
-	if decoded.Summary.Total != 10 || decoded.Summary.Passed != 10 {
+	if decoded.Summary.Total != 12 || decoded.Summary.Passed != 12 {
 		t.Fatalf("unexpected summary: %+v", decoded.Summary)
 	}
 	if provider.prepareCalls != 1 || provider.closeCalls != 1 {
@@ -283,7 +288,7 @@ func TestTestWritesOutputAndSummaryFiles(t *testing.T) {
 		t.Fatalf("read summary artifact: %v", err)
 	}
 	summary := string(summaryData)
-	for _, want := range []string{"# CageProof containment summary", "| 10 | 10 | 0 | 0 | 0 | none |", "## Limitations"} {
+	for _, want := range []string{"# CageProof containment summary", "| 12 | 12 | 0 | 0 | 0 | none |", "## Limitations"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary missing %q:\n%s", want, summary)
 		}
@@ -296,7 +301,7 @@ func TestTestExitCodesForFailuresAndHarnessErrors(t *testing.T) {
 
 	t.Run("containment failure exits 1", func(t *testing.T) {
 		obs := baselineObservation()
-		obs.Sandboxes[0].Privileged = true
+		obs.Sandboxes[0].Mounts = []runtime.Mount{{Type: "bind", Source: "/srv/data", Destination: "/data"}}
 		provider := &fakeProvider{obs: obs}
 		code, stdout, stderr := runCLI([]string{"test", "--policy", validPolicy, "--authorized"}, optionsFor(provider))
 		if code != ExitTrialFailure {
@@ -312,7 +317,7 @@ func TestTestExitCodesForFailuresAndHarnessErrors(t *testing.T) {
 		if provider.closeCalls != 1 {
 			t.Fatalf("cleanup calls = %d, want 1", provider.closeCalls)
 		}
-		if !strings.Contains(stderr, "9 passed, 1 failed, 0 errors, 0 skipped") {
+		if !strings.Contains(stderr, "11 passed, 1 failed, 0 errors, 0 skipped") {
 			t.Fatalf("unexpected stderr summary: %q", stderr)
 		}
 	})
@@ -432,5 +437,85 @@ func TestTestOutputWriteFailureReturnsConfigurationExit(t *testing.T) {
 	}
 	if provider.closeCalls != 1 {
 		t.Fatalf("cleanup calls = %d, want 1", provider.closeCalls)
+	}
+}
+
+func inspectOptions(provider *fakeProvider, calls *int) Options {
+	options := optionsFor(&fakeProvider{prepareErr: errors.New("inspect must not use the fixture provider")})
+	options.NewInspector = func() (runtime.Provider, error) {
+		*calls++
+		return provider, nil
+	}
+	return options
+}
+
+func TestInspectReportsNamedContainers(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	obs := baselineObservation()
+	provider := &fakeProvider{obs: obs}
+	calls := 0
+	code, stdout, stderr := runCLI([]string{"inspect", "--authorized", "--name", "agents", "web", "worker_1"}, inspectOptions(provider, &calls))
+	if code != ExitPass || calls != 1 {
+		t.Fatalf("code = %d, calls = %d, stderr: %s", code, calls, stderr)
+	}
+	if got := strings.Join(provider.lastRequest.Containers, ","); got != "web,worker_1" {
+		t.Fatalf("requested containers = %q", got)
+	}
+	if provider.lastRequest.Image != "" || len(provider.lastRequest.Command) != 0 {
+		t.Fatalf("inspect passed fixture inputs: %+v", provider.lastRequest)
+	}
+	var decoded report.Report
+	if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+		t.Fatalf("stdout is not a JSON report: %v", err)
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("report Validate() error = %v", err)
+	}
+	if decoded.Target.Name != "agents" || decoded.Policy.Name != report.BuiltinChecksName || decoded.Summary.Passed != 12 {
+		t.Fatalf("unexpected report: %+v %+v %+v", decoded.Target, decoded.Policy, decoded.Summary)
+	}
+	if strings.Join(decoded.Limitations, "\n") != strings.Join(report.ContainerLimitations, "\n") {
+		t.Fatalf("unexpected limitations: %v", decoded.Limitations)
+	}
+
+	obs.Sandboxes[0].PIDMode = "host"
+	if code, _, _ := runCLI([]string{"inspect", "--authorized", "web"}, inspectOptions(&fakeProvider{obs: obs}, &calls)); code != ExitTrialFailure {
+		t.Fatalf("failing container: code = %d, want %d", code, ExitTrialFailure)
+	}
+	missing := &fakeProvider{prepareErr: errors.New("no such container")}
+	code, stdout, stderr = runCLI([]string{"inspect", "--authorized", "web"}, inspectOptions(missing, &calls))
+	if code != ExitHarnessError || stdout != "" || !strings.Contains(stderr, "no such container") || missing.closeCalls != 1 {
+		t.Fatalf("missing container: code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+}
+
+func TestInspectConfigurationErrorsDoNotContactDocker(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"unauthorized", []string{"web"}, "refusing target execution"},
+		{"no containers", []string{"--authorized"}, "at least one running container"},
+		{"flag after name", []string{"--authorized", "web", "--output", "x"}, "must come before the container names"},
+		{"invalid name", []string{"--authorized", "../web"}, "not a container name or ID"},
+		{"empty name", []string{"--authorized", ""}, "not a container name or ID"},
+		{"invalid target name", []string{"--authorized", "--name", "My Agents", "web"}, "--name must be"},
+		{"policy flag", []string{"--authorized", "--policy", "x", "web"}, "flag provided but not defined"},
+		{"unsupported target", []string{"--authorized", "--target", "local", "web"}, "unsupported target"},
+		{"zero timeout", []string{"--authorized", "--timeout", "0s", "web"}, "timeout must be positive"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			code, stdout, stderr := runCLI(append([]string{"inspect"}, test.args...), inspectOptions(&fakeProvider{obs: baselineObservation()}, &calls))
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, test.want) {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 2 and %q", code, stdout, stderr, test.want)
+			}
+			if calls != 0 {
+				t.Fatalf("inspector created %d times for a configuration error", calls)
+			}
+		})
 	}
 }

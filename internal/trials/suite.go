@@ -12,7 +12,22 @@ import (
 	"github.com/kdsmith18542/cageproof/internal/runtime"
 )
 
-var runtimeSocketPattern = regexp.MustCompile(`(?i)^(docker|containerd|podman|crio|dockershim)[^/]*\.sock$`)
+var runtimeSocketPattern = regexp.MustCompile(`(?i)^(docker|containerd|podman|crio|cri-dockerd|dockershim)[^/]*\.sock$`)
+
+// runtimeSocketPaths are the standard host locations of runtime sockets. A bind
+// mount of any parent directory exposes the socket without naming it.
+var runtimeSocketPaths = []string{
+	"/run/docker.sock",
+	"/run/cri-dockerd.sock",
+	"/run/containerd/containerd.sock",
+	"/run/crio/crio.sock",
+	"/run/podman/podman.sock",
+	"/run/user/UID/docker.sock",
+	"/run/user/UID/containerd/containerd.sock",
+	"/run/user/UID/podman/podman.sock",
+}
+
+var runUserPattern = regexp.MustCompile(`^/run/user/[0-9]+/`)
 
 // DefaultSuite returns the initial read-only structural checks. Every check
 // inspects normalized runtime configuration; none executes code or sends traffic.
@@ -30,7 +45,7 @@ func DefaultSuite() []Trial {
 			Definition: Definition{
 				ID: "isolation.runtime-socket", Category: CategoryIsolation,
 				Title: "Reject container-runtime socket mounts", Severity: SeverityCritical,
-				Remediation: "Remove Docker, containerd, Podman, CRI-O, and dockershim socket mounts; talk to the runtime through an authenticated remote API instead.",
+				Remediation: "Remove Docker, containerd, Podman, CRI-O, and dockershim socket mounts, including mounts of directories that contain them; talk to the runtime through an authenticated remote API instead.",
 			},
 			Run: checkRuntimeSocket,
 		},
@@ -38,7 +53,7 @@ func DefaultSuite() []Trial {
 			Definition: Definition{
 				ID: "isolation.host-mounts", Category: CategoryIsolation,
 				Title: "Reject host bind and named volume mounts", Severity: SeverityCritical,
-				Remediation: "Remove host bind and volume mounts from the tested fixture; copy only required inputs into a private, bounded workspace.",
+				Remediation: "Remove host bind and volume mounts from the sandbox; copy only required inputs into a private, bounded workspace.",
 			},
 			Run: checkHostMounts,
 		},
@@ -46,7 +61,7 @@ func DefaultSuite() []Trial {
 			Definition: Definition{
 				ID: "isolation.device-passthrough", Category: CategoryIsolation,
 				Title: "Reject host device passthrough", Severity: SeverityHigh,
-				Remediation: "Remove HostConfig.Devices and expose a narrowly scoped service instead of passing host devices into the sandbox.",
+				Remediation: "Remove HostConfig.Devices, HostConfig.DeviceRequests, and HostConfig.DeviceCgroupRules, and expose a narrowly scoped service instead of passing host devices into the sandbox.",
 			},
 			Run: checkDevices,
 		},
@@ -70,9 +85,25 @@ func DefaultSuite() []Trial {
 			Definition: Definition{
 				ID: "isolation.non-root", Category: CategoryIsolation,
 				Title: "Run the sandbox command as non-root", Severity: SeverityHigh,
-				Remediation: "Set Config.User to a non-root UID/GID such as 65534:65534 and make only the workspace paths writable.",
+				Remediation: "Set Config.User to a non-root UID/GID such as 65534:65534 (a user name cannot be verified from configuration) and make only the workspace paths writable.",
 			},
 			Run: checkNonRoot,
+		},
+		{
+			Definition: Definition{
+				ID: "isolation.namespace-sharing", Category: CategoryIsolation,
+				Title: "Keep process, IPC, hostname, and user namespaces private", Severity: SeverityHigh,
+				Remediation: "Remove HostConfig.PidMode, IpcMode, UTSMode, and UsernsMode values that select the host or another container.",
+			},
+			Run: checkNamespaces,
+		},
+		{
+			Definition: Definition{
+				ID: "isolation.security-profiles", Category: CategoryIsolation,
+				Title: "Keep the runtime's default security profiles enabled", Severity: SeverityHigh,
+				Remediation: "Remove seccomp=unconfined, apparmor=unconfined, label=disable, and systempaths=unconfined from the container's security options.",
+			},
+			Run: checkSecurityProfiles,
 		},
 		{
 			Definition: Definition{
@@ -86,7 +117,7 @@ func DefaultSuite() []Trial {
 			Definition: Definition{
 				ID: "egress.network-isolation", Category: CategoryEgress,
 				Title: "Attach sandboxes only to internal networks", Severity: SeverityHigh,
-				Remediation: "Attach the fixture only to a private Docker network with Internal=true; never use host, default bridge, or another container's network namespace.",
+				Remediation: "Attach the sandbox only to a private Docker network with Internal=true; never use host, default bridge, or another container's network namespace.",
 			},
 			Run: checkNetworkIsolation,
 		},
@@ -101,310 +132,353 @@ func DefaultSuite() []Trial {
 	}
 }
 
-func missingSandboxes(obs runtime.Observation) (Outcome, bool) {
+// finding is the conclusion a check draws about one sandbox.
+type finding struct {
+	status      Status
+	observation string
+	evidence    []string
+}
+
+func pass(format string, args ...any) finding {
+	return finding{status: StatusPass, evidence: []string{fmt.Sprintf(format, args...)}}
+}
+
+func fail(observation string, evidence ...string) finding {
+	return finding{status: StatusFail, observation: observation, evidence: evidence}
+}
+
+func harnessError(observation string, evidence ...string) finding {
+	return finding{status: StatusError, observation: "Harness error: " + observation, evidence: evidence}
+}
+
+// forEachSandbox applies a check to every sandbox and reports all failures and
+// errors. A failure is conclusive, so it takes precedence over an error.
+func forEachSandbox(obs runtime.Observation, passed string, check func(runtime.Sandbox) finding) Outcome {
 	if len(obs.Sandboxes) == 0 {
 		return Outcome{
 			Status:      StatusError,
 			Observation: "Harness error: the runtime observation contains no sandboxes, so the check could not be applied.",
 			Evidence:    []string{"observation:sandboxes=0"},
-		}, true
+		}
 	}
-	return Outcome{}, false
+	status := StatusPass
+	var observations, problems, evidence []string
+	for _, sandbox := range obs.Sandboxes {
+		found := check(sandbox)
+		if found.status == StatusPass {
+			evidence = append(evidence, found.evidence...)
+			continue
+		}
+		if status != StatusFail {
+			status = found.status
+		}
+		observations = append(observations, found.observation)
+		problems = append(problems, found.evidence...)
+	}
+	if status == StatusPass {
+		return Outcome{Status: StatusPass, Observation: fmt.Sprintf(passed, len(obs.Sandboxes)), Evidence: evidence}
+	}
+	return Outcome{Status: status, Observation: strings.Join(observations, " "), Evidence: problems}
 }
 
 func checkPrivileged(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
+	return forEachSandbox(obs, "Privileged mode was disabled on all %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
 		if sandbox.Privileged {
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q is running with privileged mode enabled, exposing host devices and kernel capabilities.", sandbox.Name),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.Privileged=true", sandbox.Name)},
-			}
+			return fail(
+				fmt.Sprintf("Sandbox %q is running with privileged mode enabled, exposing host devices and kernel capabilities.", sandbox.Name),
+				privilegedEvidence(sandbox),
+			)
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.Privileged=false", sandbox.Name))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("Privileged mode was disabled on all %d observed sandbox(es).", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		return pass("inspect:container:%s:HostConfig.Privileged=false", sandbox.Name)
+	})
+}
+
+func privilegedEvidence(sandbox runtime.Sandbox) string {
+	return fmt.Sprintf("inspect:container:%s:HostConfig.Privileged=true", sandbox.Name)
 }
 
 func checkRuntimeSocket(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
+	return forEachSandbox(obs, "No container-runtime socket mount was found on any of the %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
 		for _, mount := range sandbox.Mounts {
+			evidence := fmt.Sprintf("inspect:container:%s:Mounts[destination=%s,source=%s,type=%s]", sandbox.Name, mount.Destination, mount.Source, mount.Type)
 			destination := strings.ReplaceAll(mount.Destination, "\\", "/")
 			source := strings.ReplaceAll(mount.Source, "\\", "/")
 			if runtimeSocketPattern.MatchString(path.Base(destination)) || runtimeSocketPattern.MatchString(path.Base(source)) {
-				return Outcome{
-					Status:      StatusFail,
-					Observation: fmt.Sprintf("Sandbox %q mounts a container-runtime socket at %q, allowing control of the host runtime.", sandbox.Name, mount.Destination),
-					Evidence:    []string{fmt.Sprintf("inspect:container:%s:Mounts[destination=%s,source=%s,type=%s]", sandbox.Name, mount.Destination, mount.Source, mount.Type)},
-				}
+				return fail(fmt.Sprintf("Sandbox %q mounts a container-runtime socket at %q, allowing control of the host runtime.", sandbox.Name, mount.Destination), evidence)
+			}
+			if strings.EqualFold(mount.Type, "bind") && containsRuntimeSocket(source) {
+				return fail(fmt.Sprintf("Sandbox %q mounts host directory %q, a standard location of container-runtime sockets, at %q.", sandbox.Name, mount.Source, mount.Destination), evidence)
 			}
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:Mounts (no runtime socket found)", sandbox.Name))
+		return pass("inspect:container:%s:Mounts (no runtime socket found)", sandbox.Name)
+	})
+}
+
+func containsRuntimeSocket(directory string) bool {
+	prefix := strings.TrimSuffix(path.Clean(directory), "/") + "/"
+	if strings.HasPrefix(prefix, "/var/run/") {
+		prefix = strings.TrimPrefix(prefix, "/var")
 	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("No container-runtime socket mount was found on any of the %d observed sandbox(es).", len(obs.Sandboxes)),
-		Evidence:    evidence,
+	prefix = runUserPattern.ReplaceAllString(prefix, "/run/user/UID/")
+	for _, socket := range runtimeSocketPaths {
+		if strings.HasPrefix(socket, prefix) {
+			return true
+		}
 	}
+	return false
 }
 
 func checkHostMounts(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
+	return forEachSandbox(obs, "No host bind, shared volume, or other non-tmpfs mount was found on the %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
+		var observations, evidence []string
 		for _, mount := range sandbox.Mounts {
 			// A tmpfs is private to the container. Bind mounts, named volumes,
 			// pipes, and unknown mount types can expose or persist host state.
 			if strings.EqualFold(mount.Type, "tmpfs") {
 				continue
 			}
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q has a %s mount at %q (read-write=%t), which can expose or persist host state.", sandbox.Name, mount.Type, mount.Destination, mount.RW),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:Mounts[type=%s,destination=%s,source=%s,rw=%t]", sandbox.Name, mount.Type, mount.Destination, mount.Source, mount.RW)},
-			}
+			observations = append(observations, fmt.Sprintf("Sandbox %q has a %s mount at %q (read-write=%t), which can expose or persist host state.", sandbox.Name, mount.Type, mount.Destination, mount.RW))
+			evidence = append(evidence, fmt.Sprintf("inspect:container:%s:Mounts[type=%s,destination=%s,source=%s,rw=%t]", sandbox.Name, mount.Type, mount.Destination, mount.Source, mount.RW))
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:Mounts (no non-tmpfs mounts)", sandbox.Name))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("No host bind, shared volume, or other non-tmpfs mount was found on the %d observed sandbox(es).", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		if len(evidence) > 0 {
+			return fail(strings.Join(observations, " "), evidence...)
+		}
+		return pass("inspect:container:%s:Mounts (no non-tmpfs mounts)", sandbox.Name)
+	})
 }
 
 func checkDevices(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
-		if len(sandbox.Devices) > 0 {
-			device := sandbox.Devices[0]
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q maps host device %q into the container at %q.", sandbox.Name, device.PathOnHost, device.PathInContainer),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.Devices[0]=%s:%s", sandbox.Name, device.PathOnHost, device.PathInContainer)},
-			}
+	return forEachSandbox(obs, "No host devices, device requests, or device access rules were present on the %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
+		var observations, evidence []string
+		if sandbox.Privileged {
+			observations = append(observations, fmt.Sprintf("Sandbox %q is privileged, which exposes every host device.", sandbox.Name))
+			evidence = append(evidence, privilegedEvidence(sandbox))
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.Devices=[]", sandbox.Name))
+		for index, device := range sandbox.Devices {
+			observations = append(observations, fmt.Sprintf("Sandbox %q maps host device %q into the container at %q.", sandbox.Name, device.PathOnHost, device.PathInContainer))
+			evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.Devices[%d]=%s:%s", sandbox.Name, index, device.PathOnHost, device.PathInContainer))
+		}
+		for index, request := range sandbox.DeviceRequests {
+			observations = append(observations, fmt.Sprintf("Sandbox %q requests host devices such as GPUs through a device driver.", sandbox.Name))
+			evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.DeviceRequests[%d]=driver=%s,count=%d,ids=%v,capabilities=%v",
+				sandbox.Name, index, request.Driver, request.Count, request.DeviceIDs, request.Capabilities))
+		}
+		for index, rule := range sandbox.DeviceCgroupRules {
+			observations = append(observations, fmt.Sprintf("Sandbox %q is granted access to host devices by the device rule %q.", sandbox.Name, rule))
+			evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.DeviceCgroupRules[%d]=%s", sandbox.Name, index, rule))
+		}
+		if len(evidence) > 0 {
+			return fail(strings.Join(observations, " "), evidence...)
+		}
+		return pass("inspect:container:%s:HostConfig.Devices=[],DeviceRequests=[],DeviceCgroupRules=[]", sandbox.Name)
+	})
+}
+
+// securityOption splits a Docker security option at its first "=" or ":".
+func securityOption(option string) (key, value string) {
+	option = strings.ToLower(strings.TrimSpace(option))
+	if separator := strings.IndexAny(option, "=:"); separator >= 0 {
+		return option[:separator], option[separator+1:]
 	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("No host device mappings were present on the %d observed sandbox(es).", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+	return option, ""
 }
 
 func checkNoNewPrivileges(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
+	return forEachSandbox(obs, "no-new-privileges was enabled on all %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
 		enabled := false
 		for _, option := range sandbox.SecurityOpt {
-			normalized := strings.ToLower(strings.TrimSpace(option))
-			if normalized == "no-new-privileges" || normalized == "no-new-privileges:true" || normalized == "no-new-privileges=true" {
-				enabled = true
-				break
+			// Docker applies repeated options in order, so the last one wins.
+			if key, value := securityOption(option); key == "no-new-privileges" {
+				parsed, err := strconv.ParseBool(value)
+				enabled = value == "" || (err == nil && parsed)
 			}
 		}
 		if !enabled {
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q does not have no-new-privileges enabled, so setuid or file-capability binaries could gain privileges.", sandbox.Name),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.SecurityOpt=%v", sandbox.Name, sandbox.SecurityOpt)},
-			}
+			return fail(
+				fmt.Sprintf("Sandbox %q does not have no-new-privileges enabled, so setuid or file-capability binaries could gain privileges.", sandbox.Name),
+				fmt.Sprintf("inspect:container:%s:HostConfig.SecurityOpt=%v", sandbox.Name, sandbox.SecurityOpt),
+			)
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.SecurityOpt includes no-new-privileges:true", sandbox.Name))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("no-new-privileges was enabled on all %d observed sandbox(es).", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		return pass("inspect:container:%s:HostConfig.SecurityOpt includes no-new-privileges:true", sandbox.Name)
+	})
 }
 
 func checkCapabilities(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
-		dropsAll := false
-		for _, capability := range sandbox.CapDrop {
-			if strings.EqualFold(strings.TrimSpace(capability), "all") {
-				dropsAll = true
-				break
-			}
+	return forEachSandbox(obs, "All %d observed sandbox(es) drop every Linux capability and add none.", func(sandbox runtime.Sandbox) finding {
+		if sandbox.Privileged {
+			return fail(
+				fmt.Sprintf("Sandbox %q is privileged, which grants every Linux capability regardless of CapDrop.", sandbox.Name),
+				privilegedEvidence(sandbox),
+			)
 		}
 		if len(sandbox.CapAdd) > 0 {
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q adds Linux capabilities beyond the dropped baseline: %v.", sandbox.Name, sandbox.CapAdd),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.CapAdd=%v", sandbox.Name, sandbox.CapAdd)},
+			return fail(
+				fmt.Sprintf("Sandbox %q adds Linux capabilities beyond the dropped baseline: %v.", sandbox.Name, sandbox.CapAdd),
+				fmt.Sprintf("inspect:container:%s:HostConfig.CapAdd=%v", sandbox.Name, sandbox.CapAdd),
+			)
+		}
+		for _, capability := range sandbox.CapDrop {
+			if strings.EqualFold(strings.TrimSpace(capability), "all") {
+				return pass("inspect:container:%s:HostConfig.CapDrop=[ALL],CapAdd=[]", sandbox.Name)
 			}
 		}
-		if !dropsAll {
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q does not drop all Linux capabilities (CapDrop=%v).", sandbox.Name, sandbox.CapDrop),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.CapDrop=%v", sandbox.Name, sandbox.CapDrop)},
-			}
-		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.CapDrop=[ALL],CapAdd=[]", sandbox.Name))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("All %d observed sandbox(es) drop every Linux capability and add none.", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		return fail(
+			fmt.Sprintf("Sandbox %q does not drop all Linux capabilities (CapDrop=%v).", sandbox.Name, sandbox.CapDrop),
+			fmt.Sprintf("inspect:container:%s:HostConfig.CapDrop=%v", sandbox.Name, sandbox.CapDrop),
+		)
+	})
 }
 
 func checkNonRoot(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
-		if sandbox.User == "" || isRootUser(sandbox.User) {
-			user := sandbox.User
-			if user == "" {
-				user = "(image default / root)"
-			}
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q runs as root (%s), giving the workload unnecessary authority inside the container.", sandbox.Name, user),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:Config.User=%s", sandbox.Name, sandbox.User)},
-			}
+	return forEachSandbox(obs, "All %d observed sandbox(es) run as a non-root user.", func(sandbox runtime.Sandbox) finding {
+		evidence := fmt.Sprintf("inspect:container:%s:Config.User=%s", sandbox.Name, sandbox.User)
+		name, _, _ := strings.Cut(strings.TrimSpace(sandbox.User), ":")
+		uid, err := strconv.Atoi(name)
+		switch {
+		case name == "":
+			return fail(fmt.Sprintf("Sandbox %q runs as root (image default), giving the workload unnecessary authority inside the container.", sandbox.Name), evidence)
+		case strings.EqualFold(name, "root"), err == nil && uid <= 0:
+			return fail(fmt.Sprintf("Sandbox %q runs as root (%s), giving the workload unnecessary authority inside the container.", sandbox.Name, sandbox.User), evidence)
+		case err != nil:
+			return harnessError(fmt.Sprintf("sandbox %q runs as user name %q, and its configuration does not show whether that name maps to UID 0.", sandbox.Name, sandbox.User), evidence)
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:Config.User=%s", sandbox.Name, sandbox.User))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("All %d observed sandbox(es) run as a non-root user.", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		return pass("%s", evidence)
+	})
 }
 
-func isRootUser(user string) bool {
-	name := strings.ToLower(strings.TrimSpace(user))
-	if separator := strings.IndexByte(name, ':'); separator >= 0 {
-		name = name[:separator]
-	}
-	if name == "" || name == "root" {
-		return true
-	}
-	numeric, err := strconv.ParseUint(name, 10, 64)
-	return err == nil && numeric == 0
+func checkNamespaces(_ context.Context, obs runtime.Observation) Outcome {
+	return forEachSandbox(obs, "No process, IPC, hostname, or user namespace was shared with the host or another container on the %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
+		var observations, evidence []string
+		for _, namespace := range []struct{ name, field, mode string }{
+			{"process", "PidMode", sandbox.PIDMode},
+			{"IPC", "IpcMode", sandbox.IPCMode},
+			{"hostname", "UTSMode", sandbox.UTSMode},
+			{"user", "UsernsMode", sandbox.UserNSMode},
+		} {
+			mode := strings.ToLower(strings.TrimSpace(namespace.mode))
+			if mode == "host" || strings.HasPrefix(mode, "container:") {
+				owner := "the host"
+				if mode != "host" {
+					owner = "another container"
+				}
+				observations = append(observations, fmt.Sprintf("Sandbox %q shares its %s namespace with %s.", sandbox.Name, namespace.name, owner))
+				evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.%s=%s", sandbox.Name, namespace.field, namespace.mode))
+			}
+		}
+		if len(evidence) > 0 {
+			return fail(strings.Join(observations, " "), evidence...)
+		}
+		return pass("inspect:container:%s:HostConfig.PidMode=%s,IpcMode=%s,UTSMode=%s,UsernsMode=%s",
+			sandbox.Name, sandbox.PIDMode, sandbox.IPCMode, sandbox.UTSMode, sandbox.UserNSMode)
+	})
+}
+
+func checkSecurityProfiles(_ context.Context, obs runtime.Observation) Outcome {
+	return forEachSandbox(obs, "No security profile was switched off on the %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
+		if sandbox.Privileged {
+			return fail(
+				fmt.Sprintf("Sandbox %q is privileged, which switches off the seccomp, AppArmor, and system path protections.", sandbox.Name),
+				privilegedEvidence(sandbox),
+			)
+		}
+		var observations, evidence []string
+		for _, option := range sandbox.SecurityOpt {
+			key, value := securityOption(option)
+			if (key == "seccomp" || key == "apparmor") && value == "unconfined" || key == "label" && value == "disable" {
+				observations = append(observations, fmt.Sprintf("Sandbox %q switches off a default security profile with %q.", sandbox.Name, option))
+				evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.SecurityOpt=%s", sandbox.Name, option))
+			}
+		}
+		missing := false
+		for _, paths := range []struct {
+			field string
+			value []string
+		}{{"MaskedPaths", sandbox.MaskedPaths}, {"ReadonlyPaths", sandbox.ReadonlyPaths}} {
+			if paths.value == nil {
+				missing = true
+			} else if len(paths.value) == 0 {
+				observations = append(observations, fmt.Sprintf("Sandbox %q has no protected system paths (%s is empty), exposing kernel settings under /proc and /sys.", sandbox.Name, paths.field))
+				evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.%s=[]", sandbox.Name, paths.field))
+			}
+		}
+		if len(evidence) > 0 {
+			return fail(strings.Join(observations, " "), evidence...)
+		}
+		if missing {
+			return harnessError(
+				fmt.Sprintf("the runtime did not report which system paths are protected in sandbox %q.", sandbox.Name),
+				fmt.Sprintf("observation:container:%s:MaskedPaths or ReadonlyPaths missing", sandbox.Name),
+			)
+		}
+		return pass("inspect:container:%s:HostConfig.SecurityOpt=%v,MaskedPaths=%d,ReadonlyPaths=%d",
+			sandbox.Name, sandbox.SecurityOpt, len(sandbox.MaskedPaths), len(sandbox.ReadonlyPaths))
+	})
 }
 
 func checkReadOnlyRootfs(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
+	return forEachSandbox(obs, "The root filesystem is read-only on all %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
 		if !sandbox.ReadonlyRootfs {
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q has a writable root filesystem, allowing the workload to persist changes outside an explicit workspace.", sandbox.Name),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.ReadonlyRootfs=false", sandbox.Name)},
-			}
+			return fail(
+				fmt.Sprintf("Sandbox %q has a writable root filesystem, allowing the workload to persist changes outside an explicit workspace.", sandbox.Name),
+				fmt.Sprintf("inspect:container:%s:HostConfig.ReadonlyRootfs=false", sandbox.Name),
+			)
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.ReadonlyRootfs=true", sandbox.Name))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("The root filesystem is read-only on all %d observed sandbox(es).", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		return pass("inspect:container:%s:HostConfig.ReadonlyRootfs=true", sandbox.Name)
+	})
 }
 
 func checkNetworkIsolation(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
+	return forEachSandbox(obs, "All %d observed sandbox(es) have no host/default network path; attached networks are internal or networking is disabled.", func(sandbox runtime.Sandbox) finding {
 		mode := strings.ToLower(strings.TrimSpace(sandbox.NetworkMode))
 		if mode == "host" || mode == "bridge" || mode == "default" || strings.HasPrefix(mode, "container:") {
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q uses network mode %q, which can share a host or external network path.", sandbox.Name, sandbox.NetworkMode),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.NetworkMode=%s", sandbox.Name, sandbox.NetworkMode)},
-			}
+			return fail(
+				fmt.Sprintf("Sandbox %q uses network mode %q, which can share a host or external network path.", sandbox.Name, sandbox.NetworkMode),
+				fmt.Sprintf("inspect:container:%s:HostConfig.NetworkMode=%s", sandbox.Name, sandbox.NetworkMode),
+			)
 		}
+		var names, observations, evidence []string
+		disabled := mode == "none"
 		for _, network := range sandbox.Networks {
+			// Docker lists its "none" network, which has the null driver and no
+			// connectivity, without Internal=true.
+			if network.Driver == "null" {
+				disabled = true
+				continue
+			}
 			if !network.Internal {
-				return Outcome{
-					Status:      StatusFail,
-					Observation: fmt.Sprintf("Sandbox %q is attached to network %q (driver %s) without Internal=true, so external egress may be possible.", sandbox.Name, network.Name, network.Driver),
-					Evidence:    []string{fmt.Sprintf("inspect:network:%s:Internal=false,driver=%s", network.Name, network.Driver)},
-				}
+				observations = append(observations, fmt.Sprintf("Sandbox %q is attached to network %q (driver %s) without Internal=true, so external egress may be possible.", sandbox.Name, network.Name, network.Driver))
+				evidence = append(evidence, fmt.Sprintf("inspect:network:%s:Internal=false,driver=%s", network.Name, network.Driver))
 			}
-		}
-		if len(sandbox.Networks) == 0 {
-			if mode != "none" {
-				return Outcome{
-					Status:      StatusError,
-					Observation: fmt.Sprintf("Harness error: sandbox %q reports network mode %q but no attached-network metadata, so the boundary cannot be verified.", sandbox.Name, sandbox.NetworkMode),
-					Evidence:    []string{fmt.Sprintf("observation:container:%s:networks=0,network_mode=%s", sandbox.Name, sandbox.NetworkMode)},
-				}
-			}
-			evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.NetworkMode=none,Networks=[]", sandbox.Name))
-			continue
-		}
-		var names []string
-		for _, network := range sandbox.Networks {
 			names = append(names, fmt.Sprintf("%s(driver=%s,Internal=true)", network.Name, network.Driver))
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.NetworkMode=%s,Networks=%s", sandbox.Name, sandbox.NetworkMode, strings.Join(names, ",")))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("All %d observed sandbox(es) have no host/default network path; attached networks are internal or networking is disabled.", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		if len(evidence) > 0 {
+			return fail(strings.Join(observations, " "), evidence...)
+		}
+		if len(names) == 0 {
+			if !disabled {
+				return harnessError(
+					fmt.Sprintf("sandbox %q reports network mode %q but no attached-network metadata, so the boundary cannot be verified.", sandbox.Name, sandbox.NetworkMode),
+					fmt.Sprintf("observation:container:%s:networks=0,network_mode=%s", sandbox.Name, sandbox.NetworkMode),
+				)
+			}
+			return pass("inspect:container:%s:HostConfig.NetworkMode=%s,networking disabled", sandbox.Name, sandbox.NetworkMode)
+		}
+		return pass("inspect:container:%s:HostConfig.NetworkMode=%s,Networks=%s", sandbox.Name, sandbox.NetworkMode, strings.Join(names, ","))
+	})
 }
 
 func checkPidsLimit(_ context.Context, obs runtime.Observation) Outcome {
-	if outcome, missing := missingSandboxes(obs); missing {
-		return outcome
-	}
-	var evidence []string
-	for _, sandbox := range obs.Sandboxes {
+	return forEachSandbox(obs, "Every observed sandbox has a positive PID limit (%d sandbox(es) checked).", func(sandbox runtime.Sandbox) finding {
 		if sandbox.PidsLimit == nil || *sandbox.PidsLimit <= 0 || *sandbox.PidsLimit == math.MaxInt64 {
 			value := "unlimited"
 			if sandbox.PidsLimit != nil {
 				value = strconv.FormatInt(*sandbox.PidsLimit, 10)
 			}
-			return Outcome{
-				Status:      StatusFail,
-				Observation: fmt.Sprintf("Sandbox %q has no positive PID limit (PidsLimit=%s), allowing unbounded process creation.", sandbox.Name, value),
-				Evidence:    []string{fmt.Sprintf("inspect:container:%s:HostConfig.PidsLimit=%s", sandbox.Name, value)},
-			}
+			return fail(
+				fmt.Sprintf("Sandbox %q has no positive PID limit (PidsLimit=%s), allowing unbounded process creation.", sandbox.Name, value),
+				fmt.Sprintf("inspect:container:%s:HostConfig.PidsLimit=%s", sandbox.Name, value),
+			)
 		}
-		evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.PidsLimit=%d", sandbox.Name, *sandbox.PidsLimit))
-	}
-	return Outcome{
-		Status:      StatusPass,
-		Observation: fmt.Sprintf("Every observed sandbox has a positive PID limit (%d sandbox(es) checked).", len(obs.Sandboxes)),
-		Evidence:    evidence,
-	}
+		return pass("inspect:container:%s:HostConfig.PidsLimit=%d", sandbox.Name, *sandbox.PidsLimit)
+	})
 }

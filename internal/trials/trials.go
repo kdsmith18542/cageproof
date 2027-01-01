@@ -4,6 +4,9 @@ package trials
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -75,6 +78,20 @@ type Outcome struct {
 type Trial struct {
 	Definition Definition
 	Run        func(context.Context, runtime.Observation) Outcome
+}
+
+// SuiteDigest identifies a suite by hashing its trial definitions in order.
+func SuiteDigest(suite []Trial) (string, error) {
+	definitions := make([]Definition, 0, len(suite))
+	for _, trial := range suite {
+		definitions = append(definitions, trial.Definition)
+	}
+	encoded, err := json.Marshal(definitions)
+	if err != nil {
+		return "", fmt.Errorf("encode trial definitions: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // Run executes each trial in order. A malformed outcome or panic is converted

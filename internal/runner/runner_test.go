@@ -70,6 +70,9 @@ func baselineObservation() runtime.Observation {
 			PidsLimit:      pids64(),
 			Memory:         256 << 20,
 			NanoCPUs:       500_000_000,
+			IPCMode:        "private",
+			MaskedPaths:    []string{"/proc/kcore"},
+			ReadonlyPaths:  []string{"/proc/sys"},
 		})
 	}
 	return obs
@@ -117,7 +120,7 @@ func TestRunBuildsReportAndAlwaysCloses(t *testing.T) {
 	if err := built.Validate(); err != nil {
 		t.Fatalf("report Validate() error = %v", err)
 	}
-	if built.Summary.Total != 10 || built.Summary.Passed != 10 || built.Summary.Errors != 0 {
+	if built.Summary.Total != 12 || built.Summary.Passed != 12 || built.Summary.Errors != 0 {
 		t.Fatalf("unexpected summary: %+v", built.Summary)
 	}
 	if built.Target.ConfigurationDigest == "" || len(built.Target.ConfigurationDigest) != 64 {
@@ -198,7 +201,7 @@ func TestRunCancelledContextBecomesTrialErrorsNotFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if built.Summary.Errors != 10 || built.Summary.Failed != 0 || built.Summary.Passed != 0 {
+	if built.Summary.Errors != 12 || built.Summary.Failed != 0 || built.Summary.Passed != 0 {
 		t.Fatalf("unexpected summary after cancellation: %+v", built.Summary)
 	}
 	if report.ExitCode(built) != 3 {
@@ -255,5 +258,33 @@ func TestNewRunID(t *testing.T) {
 	}
 	if id, err := NewRunID(nil); err != nil || !runIDPattern.MatchString(id) {
 		t.Fatalf("NewRunID(nil) = %q, %v", id, err)
+	}
+}
+
+func TestInspectValidatesConfigurationBeforePreparing(t *testing.T) {
+	valid := func(provider runtime.Provider) Config {
+		return Config{
+			Provider: provider, TargetName: "agents", Containers: []string{"web"},
+			GeneratorVersion: "0.1.0-test", ReportID: strings.Repeat("c", 64),
+		}
+	}
+	provider := &fakeProvider{obs: baselineObservation()}
+	if built, err := Inspect(context.Background(), valid(provider)); err != nil || built.Target.Name != "agents" || provider.closeCalls != 1 {
+		t.Fatalf("Inspect() = (%+v, %v), close calls = %d", built, err, provider.closeCalls)
+	}
+	for name, mutate := range map[string]func(*Config){
+		"policy":            func(c *Config) { c.Policy = examplePolicy(t) },
+		"no containers":     func(c *Config) { c.Containers = nil },
+		"no target name":    func(c *Config) { c.TargetName = "" },
+		"invalid report id": func(c *Config) { c.ReportID = "bad" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			provider := &fakeProvider{obs: baselineObservation()}
+			cfg := valid(provider)
+			mutate(&cfg)
+			if built, err := Inspect(context.Background(), cfg); err == nil || built != nil || provider.prepareCalls != 0 {
+				t.Fatalf("Inspect() = (%+v, %v), prepare calls = %d; want a validation error", built, err, provider.prepareCalls)
+			}
+		})
 	}
 }

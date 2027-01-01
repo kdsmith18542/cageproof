@@ -33,6 +33,9 @@ func baselineTestObservation() Observation {
 			PidsLimit:      testPids(64),
 			Memory:         256 << 20,
 			NanoCPUs:       500_000_000,
+			IPCMode:        "private",
+			MaskedPaths:    []string{"/proc/kcore"},
+			ReadonlyPaths:  []string{"/proc/sys"},
 		}
 	}
 	return Observation{
@@ -120,10 +123,18 @@ func TestComputeConfigurationDigestChangesWithConfiguration(t *testing.T) {
 		"mount": func(o *Observation) {
 			o.Sandboxes[1].Mounts = []Mount{{Type: "bind", Source: "/host", Destination: "/data", RW: true}}
 		},
-		"network": func(o *Observation) { o.Sandboxes[0].Networks[0].Internal = false },
-		"user":    func(o *Observation) { o.Sandboxes[0].User = "0:0" },
-		"pids":    func(o *Observation) { o.Sandboxes[0].PidsLimit = nil },
-		"command": func(o *Observation) { o.Sandboxes[0].Command = []string{"sleep", "10"} },
+		"network":        func(o *Observation) { o.Sandboxes[0].Networks[0].Internal = false },
+		"user":           func(o *Observation) { o.Sandboxes[0].User = "0:0" },
+		"pids":           func(o *Observation) { o.Sandboxes[0].PidsLimit = nil },
+		"device request": func(o *Observation) { o.Sandboxes[0].DeviceRequests = []DeviceRequest{{Driver: "cdi"}} },
+		"device rule":    func(o *Observation) { o.Sandboxes[0].DeviceCgroupRules = []string{"c 1:3 r"} },
+		"pid mode":       func(o *Observation) { o.Sandboxes[0].PIDMode = "host" },
+		"ipc mode":       func(o *Observation) { o.Sandboxes[0].IPCMode = "host" },
+		"uts mode":       func(o *Observation) { o.Sandboxes[0].UTSMode = "host" },
+		"userns mode":    func(o *Observation) { o.Sandboxes[0].UserNSMode = "host" },
+		"masked paths":   func(o *Observation) { o.Sandboxes[0].MaskedPaths = []string{} },
+		"readonly paths": func(o *Observation) { o.Sandboxes[0].ReadonlyPaths = []string{} },
+		"command":        func(o *Observation) { o.Sandboxes[0].Command = []string{"sleep", "10"} },
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {

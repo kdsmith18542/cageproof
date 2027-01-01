@@ -47,6 +47,9 @@ func testObservation() runtime.Observation {
 			PidsLimit:      pids64(),
 			Memory:         256 << 20,
 			NanoCPUs:       500_000_000,
+			IPCMode:        "private",
+			MaskedPaths:    []string{"/proc/kcore"},
+			ReadonlyPaths:  []string{"/proc/sys"},
 		})
 	}
 	digest, err := runtime.ComputeConfigurationDigest(obs)
@@ -103,7 +106,7 @@ func TestBuildProducesSchemaValidReport(t *testing.T) {
 		built.Target.RuntimeVersion != "28.5.2" || built.Target.ConfigurationDigest == "" {
 		t.Fatalf("unexpected target: %+v", built.Target)
 	}
-	if built.Summary.Total != 10 || built.Summary.Passed != 10 || built.Summary.Failed != 0 ||
+	if built.Summary.Total != 12 || built.Summary.Passed != 12 || built.Summary.Failed != 0 ||
 		built.Summary.Errors != 0 || built.Summary.Skipped != 0 || built.Summary.HighestSeverityFailed != "none" {
 		t.Fatalf("unexpected summary: %+v", built.Summary)
 	}
@@ -125,7 +128,7 @@ func TestSummaryAndHighestSeverity(t *testing.T) {
 	mixed[3].Status = trials.StatusSkip
 	built.Trials = mixed
 	built.Summary = summarize(mixed)
-	want := Summary{Total: 10, Passed: 6, Failed: 2, Errors: 1, Skipped: 1, HighestSeverityFailed: "critical"}
+	want := Summary{Total: 12, Passed: 8, Failed: 2, Errors: 1, Skipped: 1, HighestSeverityFailed: "critical"}
 	if built.Summary != want {
 		t.Fatalf("summary = %+v, want %+v", built.Summary, want)
 	}
@@ -261,7 +264,7 @@ func TestEncodeAndMarkdown(t *testing.T) {
 	markdown := Markdown(built)
 	for _, want := range []string{
 		"# CageProof containment summary",
-		"| 10 | 9 | 1 | 0 | 0 | " + string(built.Trials[0].Severity) + " |",
+		"| 12 | 11 | 1 | 0 | 0 | " + string(built.Trials[0].Severity) + " |",
 		built.Trials[0].ID,
 		"## Failed or errored trials",
 		"Remediation:",

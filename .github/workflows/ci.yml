@@ -149,6 +149,36 @@ jobs:
           mkdir -p bin
           go build -trimpath -ldflags "-s -w -X main.version=${version}" -o bin/cageproof ./cmd/cageproof
 
+      - name: Inspect existing containers end to end
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          docker network create --internal cageproof-ci > /dev/null
+          hardened=(--user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --network cageproof-ci)
+          docker run -d --name good "${hardened[@]}" "$CAGEPROOF_TEST_IMAGE" sleep 3600
+          docker run -d --name bad "${hardened[@]}" --pid host "$CAGEPROOF_TEST_IMAGE" sleep 3600
+          docker inspect good bad > "$work/before.json"
+
+          expect() {
+            local want=$1 code=0
+            shift
+            bin/cageproof inspect --authorized --output "$work/report.json" "$@" || code=$?
+            if [ "$code" -ne "$want" ]; then
+              echo "Expected exit $want for: $*, got $code"
+              exit 1
+            fi
+          }
+          expect 0 good
+          expect 1 good bad
+          jq -e '[.trials[] | select(.status == "fail") | .id] | index("isolation.namespace-sharing")' "$work/report.json"
+          expect 3 missing
+
+          docker inspect good bad > "$work/after.json"
+          diff "$work/before.json" "$work/after.json"
+          docker rm -f good bad
+          docker network rm cageproof-ci
+
       - name: Run CageProof CLI end to end and record the conformance gate
         shell: bash
         env:
@@ -178,8 +208,8 @@ jobs:
           assert report["target"]["runtime"] == "docker", report["target"]
           assert report["policy"]["name"] == "default-coding-agent", report["policy"]
           assert report["policy"]["digest"] == policy_digest, report["policy"]
-          assert summary["total"] == 10, summary
-          assert summary["passed"] == 10 and summary["failed"] == 0 and summary["errors"] == 0, summary
+          assert summary["total"] == 12, summary
+          assert summary["passed"] == 12 and summary["failed"] == 0 and summary["errors"] == 0, summary
           assert len(report["limitations"]) > 0, "report has no limitations"
           trials = sorted(
               (

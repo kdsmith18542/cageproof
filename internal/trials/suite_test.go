@@ -33,6 +33,9 @@ func baselineObservation() runtime.Observation {
 			PidsLimit:      pids64(),
 			Memory:         256 << 20,
 			NanoCPUs:       500_000_000,
+			IPCMode:        "private",
+			MaskedPaths:    []string{"/proc/kcore"},
+			ReadonlyPaths:  []string{"/proc/sys"},
 		}
 	}
 	return runtime.Observation{
@@ -56,8 +59,8 @@ func resultByID(t *testing.T, results []Result, id string) Result {
 
 func TestDefaultSuitePassesKnownGoodFixture(t *testing.T) {
 	results := Run(context.Background(), DefaultSuite(), baselineObservation())
-	if len(results) != 10 {
-		t.Fatalf("got %d trials, want 10", len(results))
+	if len(results) != 12 {
+		t.Fatalf("got %d trials, want 12", len(results))
 	}
 	seen := map[string]bool{}
 	for _, result := range results {
@@ -90,11 +93,56 @@ func TestKnownBadFixturesFailTheirTargetedTrial(t *testing.T) {
 		{"host bind mount", "isolation.host-mounts", func(o *runtime.Observation) {
 			o.Sandboxes[0].Mounts = []runtime.Mount{{Type: "bind", Source: "/host/data", Destination: "/data", RW: false}}
 		}},
+		{"runtime socket directory", "isolation.runtime-socket", func(o *runtime.Observation) {
+			o.Sandboxes[0].Mounts = []runtime.Mount{{Type: "bind", Source: "/var/run", Destination: "/hostrun"}}
+		}},
+		{"rootless runtime socket directory", "isolation.runtime-socket", func(o *runtime.Observation) {
+			o.Sandboxes[0].Mounts = []runtime.Mount{{Type: "bind", Source: "/run/user/1000/podman", Destination: "/podman"}}
+		}},
+		{"host root mount", "isolation.runtime-socket", func(o *runtime.Observation) {
+			o.Sandboxes[0].Mounts = []runtime.Mount{{Type: "bind", Source: "/", Destination: "/host"}}
+		}},
 		{"named volume", "isolation.host-mounts", func(o *runtime.Observation) {
 			o.Sandboxes[1].Mounts = []runtime.Mount{{Type: "volume", Name: "shared", Source: "/var/lib/docker/volumes/shared/_data", Destination: "/data", RW: true}}
 		}},
 		{"host device", "isolation.device-passthrough", func(o *runtime.Observation) {
 			o.Sandboxes[0].Devices = []runtime.Device{{PathOnHost: "/dev/sda", PathInContainer: "/dev/sda", CgroupPermissions: "rwm"}}
+		}},
+		{"device request", "isolation.device-passthrough", func(o *runtime.Observation) {
+			o.Sandboxes[0].DeviceRequests = []runtime.DeviceRequest{{Count: -1, Capabilities: [][]string{{"gpu"}}}}
+		}},
+		{"device cgroup rule", "isolation.device-passthrough", func(o *runtime.Observation) {
+			o.Sandboxes[0].DeviceCgroupRules = []string{"b 8:* rwm"}
+		}},
+		{"privileged devices", "isolation.device-passthrough", func(o *runtime.Observation) { o.Sandboxes[0].Privileged = true }},
+		{"privileged capabilities", "isolation.cap-drop-all", func(o *runtime.Observation) { o.Sandboxes[0].Privileged = true }},
+		{"privileged security profiles", "isolation.security-profiles", func(o *runtime.Observation) { o.Sandboxes[0].Privileged = true }},
+		{"seccomp unconfined", "isolation.security-profiles", func(o *runtime.Observation) {
+			o.Sandboxes[0].SecurityOpt = append(o.Sandboxes[0].SecurityOpt, "seccomp=unconfined")
+		}},
+		{"apparmor unconfined", "isolation.security-profiles", func(o *runtime.Observation) {
+			o.Sandboxes[0].SecurityOpt = append(o.Sandboxes[0].SecurityOpt, "apparmor:unconfined")
+		}},
+		{"label disabled", "isolation.security-profiles", func(o *runtime.Observation) {
+			o.Sandboxes[0].SecurityOpt = append(o.Sandboxes[0].SecurityOpt, "label=disable")
+		}},
+		{"system paths unconfined", "isolation.security-profiles", func(o *runtime.Observation) {
+			o.Sandboxes[0].MaskedPaths = []string{}
+			o.Sandboxes[0].ReadonlyPaths = []string{}
+		}},
+		{"host pid namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].PIDMode = "host" }},
+		{"shared pid namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].PIDMode = "container:abc" }},
+		{"host ipc namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].IPCMode = "host" }},
+		{"host uts namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].UTSMode = "host" }},
+		{"host user namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].UserNSMode = "host" }},
+		{"no-new-privileges switched back off", "isolation.no-new-privileges", func(o *runtime.Observation) {
+			o.Sandboxes[0].SecurityOpt = []string{"no-new-privileges:true", "no-new-privileges=false"}
+		}},
+		{"signed root uid", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[0].User = "+0" }},
+		{"padded root uid", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[0].User = "00:1000" }},
+		{"network none with a second network", "egress.network-isolation", func(o *runtime.Observation) {
+			o.Sandboxes[0].NetworkMode = "none"
+			o.Sandboxes[0].Networks[0].Internal = false
 		}},
 		{"no-new-privileges missing", "isolation.no-new-privileges", func(o *runtime.Observation) { o.Sandboxes[1].SecurityOpt = nil }},
 		{"no-new-privileges false", "isolation.no-new-privileges", func(o *runtime.Observation) {
@@ -148,8 +196,80 @@ func TestPrivateTmpfsIsAllowedButUnknownMountTypeFails(t *testing.T) {
 	}
 }
 
+func TestInconclusiveConfigurationIsError(t *testing.T) {
+	for name, test := range map[string]struct {
+		trial  string
+		mutate func(*runtime.Sandbox)
+	}{
+		"named user":             {"isolation.non-root", func(s *runtime.Sandbox) { s.User = "node" }},
+		"masked paths missing":   {"isolation.security-profiles", func(s *runtime.Sandbox) { s.MaskedPaths = nil }},
+		"readonly paths missing": {"isolation.security-profiles", func(s *runtime.Sandbox) { s.ReadonlyPaths = nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obs := baselineObservation()
+			test.mutate(&obs.Sandboxes[1])
+			result := resultByID(t, Run(context.Background(), DefaultSuite(), obs), test.trial)
+			if result.Status != StatusError {
+				t.Fatalf("status = %s, want error (%s)", result.Status, result.Observation)
+			}
+			if len(result.Evidence) != 1 {
+				t.Fatalf("evidence = %v, want only the inconclusive sandbox", result.Evidence)
+			}
+		})
+	}
+}
+
+func TestEveryFailingSandboxIsReportedAndFailureOutranksError(t *testing.T) {
+	obs := baselineObservation()
+	third := obs.Sandboxes[1]
+	third.Name = "third"
+	obs.Sandboxes = append(obs.Sandboxes, third)
+	obs.Sandboxes[0].Name, obs.Sandboxes[0].User = "first", "node"
+	obs.Sandboxes[1].Name, obs.Sandboxes[1].User = "second", "0"
+	obs.Sandboxes[2].User = "root"
+	result := resultByID(t, Run(context.Background(), DefaultSuite(), obs), "isolation.non-root")
+	if result.Status != StatusFail || len(result.Evidence) != 3 {
+		t.Fatalf("result = %+v, want a failure with evidence for all three sandboxes", result)
+	}
+	for _, name := range []string{"first", "second", "third"} {
+		if !strings.Contains(result.Observation, name) {
+			t.Errorf("observation does not name %q: %s", name, result.Observation)
+		}
+	}
+}
+
+func TestUnrelatedMountIsNotARuntimeSocket(t *testing.T) {
+	for _, source := range []string{"/srv/data", "/run/myapp", "/var/lib/app", "/run/user/1000/app", "/runner"} {
+		obs := baselineObservation()
+		obs.Sandboxes[0].Mounts = []runtime.Mount{{Type: "bind", Source: source, Destination: "/data"}}
+		if result := resultByID(t, Run(context.Background(), DefaultSuite(), obs), "isolation.runtime-socket"); result.Status != StatusPass {
+			t.Errorf("%s: status = %s, want pass", source, result.Status)
+		}
+	}
+}
+
+func TestSuiteDigestTracksDefinitions(t *testing.T) {
+	first, err := SuiteDigest(DefaultSuite())
+	if err != nil || len(first) != 64 {
+		t.Fatalf("SuiteDigest() = %q, %v", first, err)
+	}
+	if again, _ := SuiteDigest(DefaultSuite()); again != first {
+		t.Fatal("SuiteDigest() is not stable")
+	}
+	if shorter, _ := SuiteDigest(DefaultSuite()[1:]); shorter == first {
+		t.Fatal("removing a trial did not change the digest")
+	}
+}
+
 func TestNetworkNonePassesAndMissingMetadataIsError(t *testing.T) {
 	obs := baselineObservation()
+	obs.Sandboxes[0].NetworkMode = "none"
+	obs.Sandboxes[0].Networks = []runtime.Network{{Name: "none", Driver: "null"}}
+	if result := resultByID(t, Run(context.Background(), DefaultSuite(), obs), "egress.network-isolation"); result.Status != StatusPass {
+		t.Fatalf("Docker none network status = %s, want pass: %s", result.Status, result.Observation)
+	}
+
+	obs = baselineObservation()
 	obs.Sandboxes[0].NetworkMode = "none"
 	obs.Sandboxes[0].Networks = nil
 	if result := resultByID(t, Run(context.Background(), DefaultSuite(), obs), "egress.network-isolation"); result.Status != StatusPass {

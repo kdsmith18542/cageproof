@@ -34,6 +34,10 @@ type Config struct {
 	ReportID         string
 	Now              time.Time
 	CleanupTimeout   time.Duration
+
+	// TargetName and Containers are used by Inspect only.
+	TargetName string
+	Containers []string
 }
 
 // NewRunID returns 16 random bytes as lowercase hex for unique fixture names.
@@ -48,8 +52,8 @@ func NewRunID(reader io.Reader) (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
-// Run always closes the provider after Prepare is attempted, using a fresh
-// bounded context so cancellation of the test itself cannot skip cleanup.
+// Run provisions the policy's fixture, applies the suite, and builds a report.
+// It always closes the provider after Prepare is attempted.
 func Run(ctx context.Context, cfg Config) (*report.Report, error) {
 	if cfg.Policy == nil {
 		return nil, errors.New("run: policy is required")
@@ -57,64 +61,27 @@ func Run(ctx context.Context, cfg Config) (*report.Report, error) {
 	if err := cfg.Policy.Validate(); err != nil {
 		return nil, fmt.Errorf("run: %w", err)
 	}
-	if cfg.Provider == nil {
-		return nil, errors.New("run: target provider is required")
-	}
 	if !runIDPattern.MatchString(cfg.RunID) {
 		return nil, errors.New("run: run_id must be 16-64 lowercase hexadecimal characters")
 	}
-	if !reportIDPattern.MatchString(cfg.ReportID) {
-		return nil, errors.New("run: report_id must be 64 lowercase hexadecimal characters")
-	}
-	if cfg.GeneratorVersion == "" {
-		return nil, errors.New("run: generator version is required")
-	}
-	if cfg.Now.IsZero() {
-		cfg.Now = time.Now()
-	}
-	if cfg.Suite == nil {
-		cfg.Suite = trials.DefaultSuite()
-	}
-	if cfg.CleanupTimeout <= 0 {
-		cfg.CleanupTimeout = DefaultCleanupTimeout
+	if err := cfg.complete(); err != nil {
+		return nil, err
 	}
 	policyDigest, err := cfg.Policy.Digest()
 	if err != nil {
 		return nil, fmt.Errorf("run: %w", err)
 	}
-
-	cleanup := func() error {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), cfg.CleanupTimeout)
-		defer cancel()
-		if err := cfg.Provider.Close(cleanupCtx); err != nil {
-			return fmt.Errorf("cleanup target: %w", err)
-		}
-		return nil
-	}
-
-	request := runtime.Request{
+	obs, results, err := observe(ctx, cfg, runtime.Request{
 		RunID:        cfg.RunID,
 		PolicyName:   cfg.Policy.Name,
 		TargetName:   cfg.Policy.Target.Name,
 		Image:        cfg.Policy.Target.Image,
 		Command:      append([]string(nil), cfg.Policy.Target.Command...),
 		SandboxCount: runtime.DefaultSandboxCount,
-	}
-	obs, err := cfg.Provider.Prepare(ctx, request)
+	})
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("prepare target: %w", err), cleanup())
-	}
-	configurationDigest, err := runtime.ComputeConfigurationDigest(obs)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("normalize target observation: %w", err), cleanup())
-	}
-	obs.ConfigurationDigest = configurationDigest
-
-	results := trials.Run(ctx, cfg.Suite, obs)
-	if err := cleanup(); err != nil {
 		return nil, err
 	}
-
 	built, err := report.Build(report.BuildInput{
 		Policy:           cfg.Policy,
 		PolicyDigest:     policyDigest,
@@ -128,4 +95,90 @@ func Run(ctx context.Context, cfg Config) (*report.Report, error) {
 		return nil, fmt.Errorf("run: %w", err)
 	}
 	return built, nil
+}
+
+// Inspect applies the suite to the existing containers named in cfg.Containers
+// and builds a report. Policy and RunID do not apply.
+func Inspect(ctx context.Context, cfg Config) (*report.Report, error) {
+	if cfg.Policy != nil {
+		return nil, errors.New("inspect: a policy does not apply to existing containers")
+	}
+	if len(cfg.Containers) == 0 {
+		return nil, errors.New("inspect: at least one container is required")
+	}
+	if cfg.TargetName == "" {
+		return nil, errors.New("inspect: target name is required")
+	}
+	if err := cfg.complete(); err != nil {
+		return nil, err
+	}
+	obs, results, err := observe(ctx, cfg, runtime.Request{
+		TargetName: cfg.TargetName,
+		Containers: append([]string(nil), cfg.Containers...),
+	})
+	if err != nil {
+		return nil, err
+	}
+	built, err := report.BuildContainers(report.BuildInput{
+		Observation:      obs,
+		Results:          results,
+		GeneratorVersion: cfg.GeneratorVersion,
+		ReportID:         cfg.ReportID,
+		GeneratedAt:      cfg.Now,
+	}, cfg.TargetName, cfg.Suite)
+	if err != nil {
+		return nil, fmt.Errorf("inspect: %w", err)
+	}
+	return built, nil
+}
+
+// complete validates the settings Run and Inspect share and fills in defaults.
+func (cfg *Config) complete() error {
+	if cfg.Provider == nil {
+		return errors.New("run: target provider is required")
+	}
+	if !reportIDPattern.MatchString(cfg.ReportID) {
+		return errors.New("run: report_id must be 64 lowercase hexadecimal characters")
+	}
+	if cfg.GeneratorVersion == "" {
+		return errors.New("run: generator version is required")
+	}
+	if cfg.Now.IsZero() {
+		cfg.Now = time.Now()
+	}
+	if cfg.Suite == nil {
+		cfg.Suite = trials.DefaultSuite()
+	}
+	if cfg.CleanupTimeout <= 0 {
+		cfg.CleanupTimeout = DefaultCleanupTimeout
+	}
+	return nil
+}
+
+// observe prepares the target, runs the suite, and always closes the provider,
+// using a fresh bounded context so cancellation of the test itself cannot skip
+// cleanup.
+func observe(ctx context.Context, cfg Config, request runtime.Request) (runtime.Observation, []trials.Result, error) {
+	cleanup := func() error {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), cfg.CleanupTimeout)
+		defer cancel()
+		if err := cfg.Provider.Close(cleanupCtx); err != nil {
+			return fmt.Errorf("cleanup target: %w", err)
+		}
+		return nil
+	}
+	obs, err := cfg.Provider.Prepare(ctx, request)
+	if err != nil {
+		return obs, nil, errors.Join(fmt.Errorf("prepare target: %w", err), cleanup())
+	}
+	configurationDigest, err := runtime.ComputeConfigurationDigest(obs)
+	if err != nil {
+		return obs, nil, errors.Join(fmt.Errorf("normalize target observation: %w", err), cleanup())
+	}
+	obs.ConfigurationDigest = configurationDigest
+	results := trials.Run(ctx, cfg.Suite, obs)
+	if err := cleanup(); err != nil {
+		return obs, nil, err
+	}
+	return obs, results, nil
 }
