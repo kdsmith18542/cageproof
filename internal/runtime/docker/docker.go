@@ -1,6 +1,6 @@
-// Package docker implements the Linux Docker target adapter used by CageProof's
-// initial structural suite. It uses the Docker Engine Go SDK, never the host
-// network namespace, and owns every resource it creates.
+// Package docker implements the Linux Docker target adapters used by CageProof's
+// structural suite: Docker provisions and removes its own hardened fixture, and
+// Inspector reads existing containers without changing them.
 package docker
 
 import (
@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/containerd/errdefs"
@@ -85,15 +84,9 @@ func (d *Docker) Prepare(ctx context.Context, req runtime.Request) (runtime.Obse
 		return obs, fmt.Errorf("sandbox_count must be between 1 and 4, got %d", req.SandboxCount)
 	}
 
-	server, err := d.cli.ServerVersion(ctx, client.ServerVersionOptions{})
+	serverVersion, err := linuxServerVersion(ctx, d.cli)
 	if err != nil {
-		return obs, fmt.Errorf("Docker daemon unavailable: %w", err)
-	}
-	if !strings.EqualFold(server.Os, "linux") {
-		return obs, fmt.Errorf("Docker target requires a Linux container daemon, got %q", server.Os)
-	}
-	if server.Version == "" {
-		return obs, errors.New("Docker daemon returned an empty version")
+		return obs, err
 	}
 
 	imageInspect, err := d.cli.ImageInspect(ctx, req.Image)
@@ -140,7 +133,7 @@ func (d *Docker) Prepare(ctx context.Context, req runtime.Request) (runtime.Obse
 
 	obs = runtime.Observation{
 		Runtime:        runtimeName,
-		RuntimeVersion: server.Version,
+		RuntimeVersion: serverVersion,
 		ImageDigest:    imageDigest,
 	}
 	for _, created := range d.containers {
@@ -148,7 +141,10 @@ func (d *Docker) Prepare(ctx context.Context, req runtime.Request) (runtime.Obse
 		if err != nil {
 			return obs, fmt.Errorf("inspect sandbox %q: %w", created.name, err)
 		}
-		sandbox, err := d.sandboxObservation(ctx, created.name, inspect.Container)
+		sandbox, err := sandboxObservation(ctx, d.cli, created.name, inspect.Container)
+		if errors.Is(err, errNotRunning) {
+			return obs, fmt.Errorf("inspect sandbox %q: %w; check target.image and target.command", created.name, err)
+		}
 		if err != nil {
 			return obs, fmt.Errorf("inspect sandbox %q: %w", created.name, err)
 		}
@@ -221,77 +217,6 @@ func containerSpec(req runtime.Request, imageID, privateNetwork, name string) (*
 		},
 	}
 	return config, hostConfig, networkingConfig
-}
-
-func (d *Docker) sandboxObservation(ctx context.Context, name string, inspect container.InspectResponse) (runtime.Sandbox, error) {
-	var sandbox runtime.Sandbox
-	if inspect.HostConfig == nil || inspect.Config == nil ||
-		inspect.NetworkSettings == nil || inspect.State == nil {
-		return sandbox, errors.New("incomplete container inspection")
-	}
-	if !inspect.State.Running {
-		return sandbox, fmt.Errorf("sandbox process is not running (status=%s, exit_code=%d); check target.image and target.command", inspect.State.Status, inspect.State.ExitCode)
-	}
-	imageID, err := runtime.NormalizeDigest(inspect.Image)
-	if err != nil {
-		return sandbox, fmt.Errorf("image ID: %w", err)
-	}
-	sandbox = runtime.Sandbox{
-		Name:           name,
-		ID:             inspect.ID,
-		ImageID:        imageID,
-		Command:        append([]string(nil), inspect.Config.Cmd...),
-		Running:        inspect.State.Running,
-		User:           inspect.Config.User,
-		ReadonlyRootfs: inspect.HostConfig.ReadonlyRootfs,
-		Privileged:     inspect.HostConfig.Privileged,
-		NetworkMode:    string(inspect.HostConfig.NetworkMode),
-		SecurityOpt:    append([]string(nil), inspect.HostConfig.SecurityOpt...),
-		CapDrop:        append([]string(nil), inspect.HostConfig.CapDrop...),
-		CapAdd:         append([]string(nil), inspect.HostConfig.CapAdd...),
-		Memory:         inspect.HostConfig.Memory,
-		NanoCPUs:       inspect.HostConfig.NanoCPUs,
-	}
-	if inspect.HostConfig.PidsLimit != nil {
-		value := *inspect.HostConfig.PidsLimit
-		sandbox.PidsLimit = &value
-	}
-	for _, mount := range inspect.Mounts {
-		sandbox.Mounts = append(sandbox.Mounts, runtime.Mount{
-			Type: string(mount.Type), Name: mount.Name, Source: mount.Source,
-			Destination: mount.Destination, RW: mount.RW,
-		})
-	}
-	for _, device := range inspect.HostConfig.Devices {
-		sandbox.Devices = append(sandbox.Devices, runtime.Device{
-			PathOnHost: device.PathOnHost, PathInContainer: device.PathInContainer,
-			CgroupPermissions: device.CgroupPermissions,
-		})
-	}
-	networkNames := make([]string, 0, len(inspect.NetworkSettings.Networks))
-	for attached := range inspect.NetworkSettings.Networks {
-		networkNames = append(networkNames, attached)
-	}
-	sort.Strings(networkNames)
-	for _, attached := range networkNames {
-		endpoint := inspect.NetworkSettings.Networks[attached]
-		query := attached
-		if endpoint != nil && endpoint.NetworkID != "" {
-			query = endpoint.NetworkID
-		}
-		inspected, err := d.cli.NetworkInspect(ctx, query, client.NetworkInspectOptions{})
-		if err != nil {
-			return sandbox, fmt.Errorf("inspect attached network %q: %w", attached, err)
-		}
-		networkNameValue := inspected.Network.Name
-		if networkNameValue == "" {
-			networkNameValue = attached
-		}
-		sandbox.Networks = append(sandbox.Networks, runtime.Network{
-			Name: networkNameValue, Driver: inspected.Network.Driver, Internal: inspected.Network.Internal,
-		})
-	}
-	return sandbox, nil
 }
 
 // Close forcibly removes only the containers and network IDs tracked from this

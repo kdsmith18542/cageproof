@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -31,12 +32,17 @@ const (
 	authorizationEnv = "CAGEPROOF_AUTHORIZED"
 )
 
+// containerPattern matches the names and IDs Docker accepts for a container.
+var containerPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
 // Options injects process-level dependencies for deterministic tests.
 type Options struct {
 	Version     string
 	Now         func() time.Time
 	Rand        io.Reader
 	NewProvider func() (runtime.Provider, error)
+	// NewInspector creates the read-only provider for existing containers.
+	NewInspector func() (runtime.Provider, error)
 }
 
 // Run executes one CLI command and returns its process exit code.
@@ -52,6 +58,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, options O
 	}
 	if options.NewProvider == nil {
 		options.NewProvider = func() (runtime.Provider, error) { return dockerruntime.New() }
+	}
+	if options.NewInspector == nil {
+		options.NewInspector = func() (runtime.Provider, error) { return dockerruntime.NewInspector() }
 	}
 	if stdout == nil {
 		stdout = io.Discard
@@ -79,6 +88,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, options O
 		return runValidate(args[1:], stdout, stderr)
 	case "test":
 		return runTest(ctx, args[1:], stdout, stderr, options)
+	case "inspect":
+		return runInspect(ctx, args[1:], stdout, stderr, options)
 	default:
 		fmt.Fprintf(stderr, "cageproof: unknown command %q\n\n", args[0])
 		printUsage(stderr)
@@ -91,6 +102,7 @@ func printUsage(writer io.Writer) {
 
 Usage:
   cageproof test --policy <file> [--target docker] --authorized [--output <file>]
+  cageproof inspect --authorized [--name <name>] [--output <file>] <container>...
   cageproof validate --policy <file>
   cageproof version
   cageproof help
@@ -98,13 +110,15 @@ Usage:
 Commands:
   test       Prepare an isolated fixture, run the containment suite, and emit a
              containment-report 0.1.0 JSON document (stdout unless --output is set).
+  inspect    Run the same checks on containers that are already running, without
+             changing them, and emit the same kind of report.
   validate   Strictly validate a policy YAML file and print its SHA-256 digest.
   version    Print the CageProof version.
 
 Authorization:
   Docker target execution requires explicit confirmation that you own or are
   authorized to test the target. Pass --authorized or set CAGEPROOF_AUTHORIZED=1.
-  CageProof refuses to create a provider without that confirmation.
+  CageProof refuses to contact Docker without that confirmation.
 
 Exit codes:
   0  Completed with no failed or errored trials (passes and skips only)
@@ -112,7 +126,7 @@ Exit codes:
   2  Invalid command, flags, policy, missing authorization, or output error
   3  Harness, runtime, cleanup, or trial error (not a containment failure)
 
-Run "cageproof test --help" or "cageproof validate --help" for command flags.
+Run "cageproof <command> --help" for the flags of test, inspect, and validate.
 `)
 }
 
@@ -152,15 +166,54 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	return ExitPass
 }
 
+// runFlags are the flags test and inspect share.
+type runFlags struct {
+	command    string
+	target     *string
+	authorized *bool
+	output     *string
+	summary    *string
+	timeout    *time.Duration
+}
+
+func addRunFlags(flags *flag.FlagSet) runFlags {
+	return runFlags{
+		command:    flags.Name(),
+		target:     flags.String("target", "docker", "target runtime adapter (supported: docker)"),
+		authorized: flags.Bool("authorized", false, "confirm you own or are explicitly authorized to test the target"),
+		output:     flags.String("output", "-", "report JSON path, or - for stdout"),
+		summary:    flags.String("summary", "", "optional path for the Markdown summary"),
+		timeout:    flags.Duration("timeout", 2*time.Minute, "bounded timeout for preparation and trials"),
+	}
+}
+
+// validate reports the first invalid shared flag.
+func (f runFlags) validate() error {
+	switch {
+	case *f.target != "docker":
+		return fmt.Errorf("unsupported target %q (supported: docker)", *f.target)
+	case *f.timeout <= 0:
+		return errors.New("--timeout must be positive")
+	case *f.output == "":
+		return errors.New("--output cannot be empty")
+	case *f.summary == "-":
+		return errors.New("--summary must be a file path, not stdout")
+	}
+	return nil
+}
+
+func (f runFlags) checkAuthorization() error {
+	if *f.authorized || os.Getenv(authorizationEnv) == "1" {
+		return nil
+	}
+	return fmt.Errorf("refusing target execution without authorization confirmation.\nPass --authorized or set %s=1 only if you own or are explicitly authorized to test this environment", authorizationEnv)
+}
+
 func runTest(ctx context.Context, args []string, stdout, stderr io.Writer, options Options) int {
 	flags := flag.NewFlagSet("test", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	policyPath := flags.String("policy", "", "path to the policy YAML file")
-	target := flags.String("target", "docker", "target runtime adapter (supported: docker)")
-	authorized := flags.Bool("authorized", false, "confirm you own or are explicitly authorized to test the target")
-	outputPath := flags.String("output", "-", "report JSON path, or - for stdout")
-	summaryPath := flags.String("summary", "", "optional path for the Markdown summary")
-	timeout := flags.Duration("timeout", 2*time.Minute, "bounded timeout for preparation and trials")
+	shared := addRunFlags(flags)
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: cageproof test --policy <file> [--target docker] --authorized [--output <file>] [--summary <file>] [--timeout 2m]")
 		flags.PrintDefaults()
@@ -179,91 +232,120 @@ func runTest(ctx context.Context, args []string, stdout, stderr io.Writer, optio
 		fmt.Fprintln(stderr, "cageproof test: --policy is required")
 		return ExitConfiguration
 	}
-	if *target != "docker" {
-		fmt.Fprintf(stderr, "cageproof test: unsupported target %q (supported: docker)\n", *target)
+	if err := shared.validate(); err != nil {
+		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
 		return ExitConfiguration
 	}
-	if *timeout <= 0 {
-		fmt.Fprintln(stderr, "cageproof test: --timeout must be positive")
-		return ExitConfiguration
-	}
-	if *outputPath == "" {
-		fmt.Fprintln(stderr, "cageproof test: --output cannot be empty")
-		return ExitConfiguration
-	}
-	if *summaryPath == "-" {
-		fmt.Fprintln(stderr, "cageproof test: --summary must be a file path, not stdout")
-		return ExitConfiguration
-	}
-
 	loaded, err := policy.Load(*policyPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
 		return ExitConfiguration
 	}
-	if !*authorized && os.Getenv(authorizationEnv) != "1" {
-		fmt.Fprintf(stderr, "cageproof test: refusing target execution without authorization confirmation.\nPass --authorized or set %s=1 only if you own or are explicitly authorized to test this environment.\n", authorizationEnv)
+	if err := shared.checkAuthorization(); err != nil {
+		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
 		return ExitConfiguration
 	}
-
 	runID, err := runner.NewRunID(options.Rand)
 	if err != nil {
 		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
 		return ExitHarnessError
 	}
+	return execute(ctx, shared, runner.Config{Policy: loaded, RunID: runID}, options.NewProvider, runner.Run, stdout, stderr, options)
+}
+
+func runInspect(ctx context.Context, args []string, stdout, stderr io.Writer, options Options) int {
+	flags := flag.NewFlagSet("inspect", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	name := flags.String("name", "existing-containers", "target name recorded in the report")
+	shared := addRunFlags(flags)
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: cageproof inspect --authorized [--name <name>] [--target docker] [--output <file>] [--summary <file>] [--timeout 2m] <container>...")
+		fmt.Fprintln(stderr, "Containers are names or IDs of running containers. Flags come first.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return ExitPass
+		}
+		return ExitConfiguration
+	}
+	if err := shared.validate(); err != nil {
+		fmt.Fprintf(stderr, "cageproof inspect: %v\n", err)
+		return ExitConfiguration
+	}
+	if !policy.ValidName(*name) {
+		fmt.Fprintln(stderr, "cageproof inspect: --name must be 1-80 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit")
+		return ExitConfiguration
+	}
+	if flags.NArg() == 0 {
+		fmt.Fprintln(stderr, "cageproof inspect: name at least one running container")
+		return ExitConfiguration
+	}
+	for _, container := range flags.Args() {
+		if strings.HasPrefix(container, "-") {
+			fmt.Fprintf(stderr, "cageproof inspect: flag %q must come before the container names\n", container)
+			return ExitConfiguration
+		}
+		if !containerPattern.MatchString(container) {
+			fmt.Fprintf(stderr, "cageproof inspect: %q is not a container name or ID\n", container)
+			return ExitConfiguration
+		}
+	}
+	if err := shared.checkAuthorization(); err != nil {
+		fmt.Fprintf(stderr, "cageproof inspect: %v\n", err)
+		return ExitConfiguration
+	}
+	return execute(ctx, shared, runner.Config{TargetName: *name, Containers: flags.Args()}, options.NewInspector, runner.Inspect, stdout, stderr, options)
+}
+
+// execute runs a validated, authorized command and writes its report.
+func execute(ctx context.Context, shared runFlags, cfg runner.Config, newProvider func() (runtime.Provider, error),
+	run func(context.Context, runner.Config) (*report.Report, error), stdout, stderr io.Writer, options Options) int {
+	fail := func(code int, format string, args ...any) int {
+		fmt.Fprintf(stderr, "cageproof "+shared.command+": "+format+"\n", args...)
+		return code
+	}
 	reportID, err := report.NewReportID(options.Rand)
 	if err != nil {
-		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
-		return ExitHarnessError
+		return fail(ExitHarnessError, "%v", err)
 	}
-	provider, err := options.NewProvider()
+	provider, err := newProvider()
 	if err != nil {
-		fmt.Fprintf(stderr, "cageproof test: initialize target: %v\n", err)
-		return ExitHarnessError
+		return fail(ExitHarnessError, "initialize target: %v", err)
 	}
 	if provider == nil {
-		fmt.Fprintln(stderr, "cageproof test: initialize target: provider is nil")
-		return ExitHarnessError
+		return fail(ExitHarnessError, "initialize target: provider is nil")
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, *timeout)
+	runCtx, cancel := context.WithTimeout(ctx, *shared.timeout)
 	defer cancel()
-	built, err := runner.Run(runCtx, runner.Config{
-		Policy:           loaded,
-		Provider:         provider,
-		GeneratorVersion: options.Version,
-		RunID:            runID,
-		ReportID:         reportID,
-		Now:              options.Now(),
-	})
+	cfg.Provider = provider
+	cfg.GeneratorVersion = options.Version
+	cfg.ReportID = reportID
+	cfg.Now = options.Now()
+	built, err := run(runCtx, cfg)
 	if err != nil {
-		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
-		return ExitHarnessError
+		return fail(ExitHarnessError, "%v", err)
 	}
 
 	var encoded bytes.Buffer
 	if err := report.Encode(&encoded, built); err != nil {
-		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
-		return ExitHarnessError
+		return fail(ExitHarnessError, "%v", err)
 	}
-	reportDestination := *outputPath
-	if *outputPath == "-" {
+	reportDestination := *shared.output
+	if *shared.output == "-" {
 		if _, err := stdout.Write(encoded.Bytes()); err != nil {
-			fmt.Fprintf(stderr, "cageproof test: write report to stdout: %v\n", err)
-			return ExitConfiguration
+			return fail(ExitConfiguration, "write report to stdout: %v", err)
 		}
 		reportDestination = "stdout"
-	} else if err := writeFile(*outputPath, encoded.Bytes()); err != nil {
-		fmt.Fprintf(stderr, "cageproof test: write report: %v\n", err)
-		return ExitConfiguration
+	} else if err := writeFile(*shared.output, encoded.Bytes()); err != nil {
+		return fail(ExitConfiguration, "write report: %v", err)
 	}
-	if *summaryPath != "" {
-		if err := writeFile(*summaryPath, []byte(report.Markdown(built))); err != nil {
-			fmt.Fprintf(stderr, "cageproof test: write summary: %v\n", err)
-			return ExitConfiguration
+	if *shared.summary != "" {
+		if err := writeFile(*shared.summary, []byte(report.Markdown(built))); err != nil {
+			return fail(ExitConfiguration, "write summary: %v", err)
 		}
 	}
-
 	fmt.Fprintf(stderr, "CageProof: %d passed, %d failed, %d errors, %d skipped. Report: %s\n",
 		built.Summary.Passed, built.Summary.Failed, built.Summary.Errors, built.Summary.Skipped, reportDestination)
 	return report.ExitCode(built)

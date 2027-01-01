@@ -8,8 +8,8 @@
 | `internal/cli` | Commands, flags, exit codes and authorization gate |
 | `internal/policy` | Strict policy v0.1 parsing and digesting |
 | `internal/runner` | Run orchestration and deterministic report ID generation |
-| `internal/runtime/docker` | Docker target adapter and opt-in `live`-tagged tests |
-| `internal/trials` | The 10 read-only containment checks |
+| `internal/runtime/docker` | Docker adapters for the test fixture and for existing containers, and opt-in `live`-tagged tests |
+| `internal/trials` | The 12 read-only containment checks |
 | `internal/report` | Report 0.1.0 JSON and Markdown rendering |
 | `schemas`, `examples` | Embedded JSON schemas and public examples |
 | `docs` | Checks, security design and this guide |
@@ -33,8 +33,9 @@ without Docker:
 ```sh
 bin/cageproof version
 bin/cageproof validate --policy examples/policy.example.yaml
-# must exit 2 and never contact Docker:
+# both must exit 2 and never contact Docker:
 bin/cageproof test --policy examples/policy.example.yaml
+bin/cageproof inspect my-container
 ```
 
 ## Live Docker tests
@@ -55,6 +56,11 @@ bin/cageproof test \
   --summary reports/containment-summary.md
 ```
 
+The `TestLiveInspect` tests create hardened and deliberately misconfigured
+containers, check that each fails exactly the expected checks, and confirm that
+inspection leaves every container unchanged. One of them runs in privileged
+mode, so use a test machine.
+
 Never use `--authorized` against a Docker daemon or environment you do not own
 or have explicit permission to test. `DOCKER_HOST` is honored, so point it at
 a local owner-controlled daemon.
@@ -62,6 +68,7 @@ a local owner-controlled daemon.
 ## Conformance gate
 
 The `docker_live` CI job builds the CLI, runs the live adapter tests, runs
+`cageproof inspect` on a hardened and a misconfigured container, runs
 `cageproof test` against the example policy, and validates the generated
 report with Python 3 before writing canonical artifacts to `artifacts/gate`:
 
@@ -69,7 +76,7 @@ report with Python 3 before writing canonical artifacts to `artifacts/gate`:
 - `summary.json` — `cases.json` plus platform, commit and command flags;
 - `report.json`, `summary.md`, `cli.out` — the raw artifacts as evidence.
 
-The gate asserts schema 0.1.0, 10 trials, 10 passed, 0 failed/errored, at
+The gate asserts schema 0.1.0, 12 trials, 12 passed, 0 failed/errored, at
 least one limitation, the expected generator version and the example policy
 digest `cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b`.
 Linux x64 and Linux ARM64 must produce identical `cases.json`.
@@ -81,7 +88,7 @@ Linux x64 and Linux ARM64 must produce identical `cases.json`.
 | Job | What it checks |
 |---|---|
 | `test` | `gofmt`, `go vet`, tests (race on Linux x64/ARM64 and macOS Intel, no race on Windows), CLI build, version output, example policy digest and unauthorized exit code 2 on all four platforms |
-| `docker_live` | On Linux x64 and Linux ARM64: pulls the pinned image, runs `-tags live` adapter tests, runs the CLI end to end and writes validated gate artifacts |
+| `docker_live` | On Linux x64 and Linux ARM64: pulls the pinned image, runs `-tags live` adapter tests, runs `inspect` and `test` end to end and writes validated gate artifacts |
 | `package` | Cross-compiles `cageproof` for Linux x64/ARM64, macOS x64/ARM64 and Windows x64/ARM64; checks archive contents, runs the packaged Linux binary and writes per-archive `.sha256` plus `SHA256SUMS` |
 | `cross_verify` | Verifies checksums, requires identical live gate cases from Linux x64 and ARM64, runs the packaged binary on all four platforms and checks version, policy digest and authorization refusal |
 | `coverage` | Requires every platform test status, both live gates, all six archives and checksum verification; writes a coverage table to the step summary |

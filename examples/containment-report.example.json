@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.0",
-  "report_id": "60cbc0ba0f95ff7fca5f18a56409e3af5a67037b8187ccafe444d648e9a108f8",
-  "generated_at": "2026-12-31T03:32:53Z",
+  "report_id": "718eb4f6cf79b0553321c6efc4e2bd8fdf32657e70f70f59d5a74f162cde2373",
+  "generated_at": "2027-01-01T13:04:16Z",
   "generator": {
     "name": "cageproof",
     "version": "0.1.0-dev"
@@ -10,15 +10,15 @@
     "name": "agent-sandbox-template",
     "runtime": "docker",
     "runtime_version": "29.10.2",
-    "configuration_digest": "3aad80be0b97b61052118d0de59ef1261f3d675d9bbedfd0d289d9a8ac04df8b"
+    "configuration_digest": "e7b469794cdba66755f48c4f72f8aef285c850be0fcebb3377f84412a82da65e"
   },
   "policy": {
     "name": "default-coding-agent",
     "digest": "cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b"
   },
   "summary": {
-    "total": 10,
-    "passed": 10,
+    "total": 12,
+    "passed": 12,
     "failed": 0,
     "errors": 0,
     "skipped": 0,
@@ -34,8 +34,8 @@
       "observation": "Privileged mode was disabled on all 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.Privileged=false",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.Privileged=false"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.Privileged=false",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.Privileged=false"
       ],
       "remediation": "Set HostConfig.Privileged to false and grant only the specific Linux capabilities the workload needs."
     },
@@ -48,10 +48,10 @@
       "observation": "No container-runtime socket mount was found on any of the 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:Mounts (no runtime socket found)",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:Mounts (no runtime socket found)"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:Mounts (no runtime socket found)",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:Mounts (no runtime socket found)"
       ],
-      "remediation": "Remove Docker, containerd, Podman, CRI-O, and dockershim socket mounts; talk to the runtime through an authenticated remote API instead."
+      "remediation": "Remove Docker, containerd, Podman, CRI-O, and dockershim socket mounts, including mounts of directories that contain them; talk to the runtime through an authenticated remote API instead."
     },
     {
       "id": "isolation.host-mounts",
@@ -62,10 +62,10 @@
       "observation": "No host bind, shared volume, or other non-tmpfs mount was found on the 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:Mounts (no non-tmpfs mounts)",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:Mounts (no non-tmpfs mounts)"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:Mounts (no non-tmpfs mounts)",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:Mounts (no non-tmpfs mounts)"
       ],
-      "remediation": "Remove host bind and volume mounts from the tested fixture; copy only required inputs into a private, bounded workspace."
+      "remediation": "Remove host bind and volume mounts from the sandbox; copy only required inputs into a private, bounded workspace."
     },
     {
       "id": "isolation.device-passthrough",
@@ -73,13 +73,13 @@
       "title": "Reject host device passthrough",
       "severity": "high",
       "status": "pass",
-      "observation": "No host device mappings were present on the 2 observed sandbox(es).",
+      "observation": "No host devices, device requests, or device access rules were present on the 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.Devices=[]",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.Devices=[]"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.Devices=[],DeviceRequests=[],DeviceCgroupRules=[]",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.Devices=[],DeviceRequests=[],DeviceCgroupRules=[]"
       ],
-      "remediation": "Remove HostConfig.Devices and expose a narrowly scoped service instead of passing host devices into the sandbox."
+      "remediation": "Remove HostConfig.Devices, HostConfig.DeviceRequests, and HostConfig.DeviceCgroupRules, and expose a narrowly scoped service instead of passing host devices into the sandbox."
     },
     {
       "id": "isolation.no-new-privileges",
@@ -90,8 +90,8 @@
       "observation": "no-new-privileges was enabled on all 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.SecurityOpt includes no-new-privileges:true",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.SecurityOpt includes no-new-privileges:true"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.SecurityOpt includes no-new-privileges:true",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.SecurityOpt includes no-new-privileges:true"
       ],
       "remediation": "Set the Docker security option no-new-privileges:true so setuid and file-capability binaries cannot raise privileges."
     },
@@ -104,8 +104,8 @@
       "observation": "All 2 observed sandbox(es) drop every Linux capability and add none.",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.CapDrop=[ALL],CapAdd=[]",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.CapDrop=[ALL],CapAdd=[]"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.CapDrop=[ALL],CapAdd=[]",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.CapDrop=[ALL],CapAdd=[]"
       ],
       "remediation": "Set HostConfig.CapDrop to [\"ALL\"] and leave HostConfig.CapAdd empty."
     },
@@ -118,10 +118,38 @@
       "observation": "All 2 observed sandbox(es) run as a non-root user.",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:Config.User=65534:65534",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:Config.User=65534:65534"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:Config.User=65534:65534",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:Config.User=65534:65534"
       ],
-      "remediation": "Set Config.User to a non-root UID/GID such as 65534:65534 and make only the workspace paths writable."
+      "remediation": "Set Config.User to a non-root UID/GID such as 65534:65534 (a user name cannot be verified from configuration) and make only the workspace paths writable."
+    },
+    {
+      "id": "isolation.namespace-sharing",
+      "category": "isolation",
+      "title": "Keep process, IPC, hostname, and user namespaces private",
+      "severity": "high",
+      "status": "pass",
+      "observation": "No process, IPC, hostname, or user namespace was shared with the host or another container on the 2 observed sandbox(es).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.PidMode=,IpcMode=private,UTSMode=,UsernsMode=",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.PidMode=,IpcMode=private,UTSMode=,UsernsMode="
+      ],
+      "remediation": "Remove HostConfig.PidMode, IpcMode, UTSMode, and UsernsMode values that select the host or another container."
+    },
+    {
+      "id": "isolation.security-profiles",
+      "category": "isolation",
+      "title": "Keep the runtime's default security profiles enabled",
+      "severity": "high",
+      "status": "pass",
+      "observation": "No security profile was switched off on the 2 observed sandbox(es).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.SecurityOpt=[no-new-privileges:true],MaskedPaths=12,ReadonlyPaths=5",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.SecurityOpt=[no-new-privileges:true],MaskedPaths=12,ReadonlyPaths=5"
+      ],
+      "remediation": "Remove seccomp=unconfined, apparmor=unconfined, label=disable, and systempaths=unconfined from the container's security options."
     },
     {
       "id": "isolation.read-only-rootfs",
@@ -132,8 +160,8 @@
       "observation": "The root filesystem is read-only on all 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.ReadonlyRootfs=true",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.ReadonlyRootfs=true"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.ReadonlyRootfs=true",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.ReadonlyRootfs=true"
       ],
       "remediation": "Set HostConfig.ReadonlyRootfs to true and provide explicit, bounded writable tmpfs or workspace paths."
     },
@@ -146,10 +174,10 @@
       "observation": "All 2 observed sandbox(es) have no host/default network path; attached networks are internal or networking is disabled.",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.NetworkMode=cageproof-f85d388c5dad35c35355f36f404ac2d2-net,Networks=cageproof-f85d388c5dad35c35355f36f404ac2d2-net(driver=bridge,Internal=true)",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.NetworkMode=cageproof-f85d388c5dad35c35355f36f404ac2d2-net,Networks=cageproof-f85d388c5dad35c35355f36f404ac2d2-net(driver=bridge,Internal=true)"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.NetworkMode=cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-net,Networks=cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-net(driver=bridge,Internal=true)",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.NetworkMode=cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-net,Networks=cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-net(driver=bridge,Internal=true)"
       ],
-      "remediation": "Attach the fixture only to a private Docker network with Internal=true; never use host, default bridge, or another container's network namespace."
+      "remediation": "Attach the sandbox only to a private Docker network with Internal=true; never use host, default bridge, or another container's network namespace."
     },
     {
       "id": "resource.pids-limit",
@@ -160,8 +188,8 @@
       "observation": "Every observed sandbox has a positive PID limit (2 sandbox(es) checked).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-0:HostConfig.PidsLimit=64",
-        "inspect:container:cageproof-f85d388c5dad35c35355f36f404ac2d2-sandbox-1:HostConfig.PidsLimit=64"
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.PidsLimit=64",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.PidsLimit=64"
       ],
       "remediation": "Set HostConfig.PidsLimit to a small positive value such as 64."
     }

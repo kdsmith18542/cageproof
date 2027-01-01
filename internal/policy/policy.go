@@ -39,6 +39,11 @@ type Network struct {
 	Mode string `yaml:"mode" json:"mode"`
 }
 
+// ValidName reports whether name is acceptable as a policy or target name.
+func ValidName(name string) bool {
+	return namePattern.MatchString(name)
+}
+
 // Load reads, parses, and validates a policy file.
 func Load(path string) (*Policy, error) {
 	data, err := os.ReadFile(path)

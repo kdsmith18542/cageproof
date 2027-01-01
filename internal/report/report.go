@@ -24,7 +24,12 @@ import (
 const (
 	SchemaVersion = "0.1.0"
 	GeneratorName = "cageproof"
-	reportSchema  = "urn:cageproof:schema:containment-report:0.1.0"
+
+	// BuiltinChecksName fills the policy name in reports about existing
+	// containers; the policy digest is then the digest of the check definitions.
+	BuiltinChecksName = "cageproof-builtin-checks"
+
+	reportSchema = "urn:cageproof:schema:containment-report:0.1.0"
 )
 
 var (
@@ -92,6 +97,15 @@ var DefaultLimitations = []string{
 	"No real secrets or third-party targets were used, and CageProof does not collect telemetry or upload reports by default.",
 }
 
+// ContainerLimitations are attached to reports about existing containers.
+var ContainerLimitations = []string{
+	"This report is scoped to the named containers, their configuration when they were inspected, the runtime version, and the check definitions. A passing trial means the inspected configuration did not exhibit the tested failure; it is not proof that no escape or side channel exists.",
+	"CageProof read the configuration of existing Docker containers. It did not create or change them and ran nothing inside them. Behavioral egress, credential-canary, shared-channel, persistence, coordination, and resource-abuse trials are not implemented yet.",
+	"The trials do not evaluate custom seccomp, AppArmor, or SELinux profile contents, Docker daemon defaults, supplementary groups, processes started with docker exec, or services reachable on attached internal networks.",
+	"Skipped trials are not counted as passes, and harness errors are never reported as security failures or passes.",
+	"Container names, users, network names, device names, and mount paths can appear in evidence. Environment variables, labels, and commands are not read into the report. CageProof does not collect telemetry or upload reports by default.",
+}
+
 // NewReportID returns 32 random bytes as lowercase hex, matching the schema.
 func NewReportID(reader io.Reader) (string, error) {
 	if reader == nil {
@@ -126,6 +140,24 @@ func Build(input BuildInput) (*Report, error) {
 	if input.PolicyDigest != expectedDigest {
 		return nil, errors.New("build report: policy digest does not match policy contents")
 	}
+	return build(input, input.Policy.Target.Name,
+		PolicyRef{Name: input.Policy.Name, Digest: input.PolicyDigest}, DefaultLimitations)
+}
+
+// BuildContainers creates a schema-valid report about existing containers. No
+// policy file applies, so the policy block identifies the check definitions.
+func BuildContainers(input BuildInput, targetName string, suite []trials.Trial) (*Report, error) {
+	if input.Policy != nil || input.PolicyDigest != "" {
+		return nil, errors.New("build report: a policy does not apply to existing containers")
+	}
+	digest, err := trials.SuiteDigest(suite)
+	if err != nil {
+		return nil, fmt.Errorf("build report: %w", err)
+	}
+	return build(input, targetName, PolicyRef{Name: BuiltinChecksName, Digest: digest}, ContainerLimitations)
+}
+
+func build(input BuildInput, targetName string, policyRef PolicyRef, limitations []string) (*Report, error) {
 	if !hex64Pattern.MatchString(input.ReportID) {
 		return nil, errors.New("build report: report_id must be 64 lowercase hex characters")
 	}
@@ -157,14 +189,14 @@ func Build(input BuildInput) (*Report, error) {
 		GeneratedAt:   input.GeneratedAt.UTC().Format(time.RFC3339),
 		Generator:     Generator{Name: GeneratorName, Version: input.GeneratorVersion},
 		Target: Target{
-			Name:                input.Policy.Target.Name,
+			Name:                targetName,
 			Runtime:             input.Observation.Runtime,
 			RuntimeVersion:      input.Observation.RuntimeVersion,
 			ConfigurationDigest: configDigest,
 		},
-		Policy:      PolicyRef{Name: input.Policy.Name, Digest: input.PolicyDigest},
+		Policy:      policyRef,
 		Trials:      append([]trials.Result(nil), input.Results...),
-		Limitations: append([]string(nil), DefaultLimitations...),
+		Limitations: append([]string(nil), limitations...),
 	}
 	report.Summary = summarize(report.Trials)
 	if err := report.Validate(); err != nil {

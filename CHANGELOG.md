@@ -9,10 +9,26 @@ versioned binary release has been published yet.
 
 - Strict policy v0.1 parsing with YAML unknown-key rejection and SHA-256 policy digests.
 - Docker target adapter that creates an internal network and two hardened containers, inspects them, and cleans up containers and networks even after failed runs.
-- Ten read-only containment checks covering privileged mode, runtime socket mounts, host mounts, devices, capabilities, user, read-only root filesystem, network mode, published ports and PID limit, with evidence and remediation per check.
+- `cageproof inspect`, which applies the checks to running containers named on the command line without changing them. It uses the same authorization gate, exit codes and report format as `cageproof test`.
+- Twelve read-only containment checks covering privileged mode, runtime socket mounts, host mounts, devices, privilege escalation, capabilities, user, shared namespaces, security profiles, read-only root filesystem, network and PID limit, with evidence and remediation per check.
 - Schema-validated containment report 0.1.0 JSON and optional Markdown summary.
 - Explicit authorization gate (`--authorized` or `CAGEPROOF_AUTHORIZED=1`) before contacting Docker, with documented exit codes 0/1/2/3.
 - Cross-platform CI on Linux x64, Linux ARM64, macOS Intel and Windows; live Docker tests and CLI end-to-end gate on Linux x64/ARM64; checksummed archives for six targets; nightly Apple silicon workflow and manual release workflow.
+
+### Changed
+
+- Results name every container that fails a check, not only the first.
+- `isolation.device-passthrough` also fails on device requests such as GPUs, device cgroup rules and privileged mode.
+- `isolation.runtime-socket` also fails when a mounted host directory is a standard location for a runtime socket.
+- `isolation.cap-drop-all` also fails in privileged mode.
+- `isolation.non-root` reports an error for user names other than `root`, because a name does not show the user ID.
+- Configuration digests cover device requests, device rules, shared namespaces and protected system paths, so they differ from digests in earlier reports.
+
+### Fixed
+
+- `isolation.non-root` passed user IDs written as `+0`.
+- `isolation.no-new-privileges` passed when the option was set and then switched off again.
+- `egress.network-isolation` failed containers with networking disabled (`--network none`).
 
 ### Limitations in this release
 
