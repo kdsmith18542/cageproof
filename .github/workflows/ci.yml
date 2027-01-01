@@ -262,6 +262,146 @@ jobs:
           path: artifacts/gate
           if-no-files-found: error
 
+  action:
+    name: GitHub Action (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: cageproof/examples/sandbox.compose.yaml
+      COMPOSE_PROJECT_NAME: sandbox
+    steps:
+      # The Action sits beside the workspace files, as it does in other repositories.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cageproof
+          persist-credentials: false
+
+      - name: Start a badly configured sandbox
+        id: weak
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > weak.compose.yaml <<'YAML'
+          services:
+            agent:
+              user: "0:0"
+              volumes:
+                - /var/run/docker.sock:/var/run/docker.sock
+          YAML
+          docker compose -f "$COMPOSE_FILE" -f weak.compose.yaml up --detach --wait
+          echo "containers=$(docker compose ps --all --quiet | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Inspect the badly configured sandbox
+        id: inspect-weak
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: ${{ steps.weak.outputs.containers }}
+          artifact-name: action-weak-${{ matrix.name }}
+
+      - name: Fix the sandbox
+        id: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose up --detach --wait
+          echo "containers=$(docker compose ps --all --quiet | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Inspect the fixed sandbox
+        id: inspect-fixed
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: ${{ steps.fixed.outputs.containers }}
+          artifact-name: action-fixed-${{ matrix.name }}
+
+      - name: Test the example policy
+        id: test
+        uses: ./cageproof
+        with:
+          authorized: true
+          command: test
+          policy: cageproof/examples/policy.example.yaml
+          artifact-name: action-test-${{ matrix.name }}
+
+      - name: Inspect without authorization
+        id: unauthorized
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: false
+          containers: ${{ steps.fixed.outputs.containers }}
+          artifact-name: action-unauthorized-${{ matrix.name }}
+
+      - name: Inspect a container that does not exist
+        id: missing
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: ${{ steps.fixed.outputs.containers }} missing
+          artifact-name: action-missing-${{ matrix.name }}
+
+      - name: Pass shell syntax as a container name
+        id: injection
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: $(touch injected) `touch injected` ; touch injected
+          artifact-name: action-injection-${{ matrix.name }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: action-*-${{ matrix.name }}
+          path: kept
+
+      - name: Check every result and report
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.name }}
+          RESULTS: |
+            weak failure ${{ steps.inspect-weak.outcome }} fail ${{ steps.inspect-weak.outputs.result }}
+            fixed success ${{ steps.inspect-fixed.outcome }} pass ${{ steps.inspect-fixed.outputs.result }}
+            test success ${{ steps.test.outcome }} pass ${{ steps.test.outputs.result }}
+            unauthorized failure ${{ steps.unauthorized.outcome }} error ${{ steps.unauthorized.outputs.result }}
+            missing failure ${{ steps.missing.outcome }} error ${{ steps.missing.outputs.result }}
+            injection failure ${{ steps.injection.outcome }} error ${{ steps.injection.outputs.result }}
+        run: |
+          set -euo pipefail
+          while read -r name want_outcome outcome want_result result; do
+            [ -n "$name" ] || continue
+            echo "$name: outcome=$outcome result=$result"
+            if [ "$outcome" != "$want_outcome" ] || [ "$result" != "$want_result" ]; then
+              echo "::error::$name: expected outcome=$want_outcome result=$want_result"
+              exit 1
+            fi
+          done <<< "$RESULTS"
+
+          find kept -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff - <(printf 'action-%s-'"$PLATFORM"'\n' fixed test weak)
+          for name in fixed test weak; do
+            test -s "kept/action-$name-$PLATFORM/containment-summary.md"
+          done
+          failed() { jq -c '[.trials[] | select(.status != "pass") | .id] | sort' "kept/action-$1-$PLATFORM/containment-report.json"; }
+          test "$(failed weak)" = '["isolation.host-mounts","isolation.non-root","isolation.runtime-socket"]'
+          test "$(failed fixed)" = '[]'
+          test "$(failed test)" = '[]'
+          test ! -e injected
+
+      - name: Remove the sandbox
+        if: always()
+        shell: bash
+        run: docker compose down
+
   package:
     name: package
     runs-on: ubuntu-24.04
@@ -523,7 +663,7 @@ jobs:
 
   go_checks:
     name: Go checks
-    needs: [coverage, docker_live_checks]
+    needs: [coverage, docker_live_checks, action]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -531,8 +671,10 @@ jobs:
         env:
           COVERAGE: ${{ needs.coverage.result }}
           DOCKER_LIVE: ${{ needs.docker_live_checks.result }}
+          ACTION: ${{ needs.action.result }}
         run: |
           set -euo pipefail
           test "$COVERAGE" = "success"
           test "$DOCKER_LIVE" = "success"
-          echo "All Go checks, live Docker gates, packages and cross-platform coverage passed."
+          test "$ACTION" = "success"
+          echo "All Go checks, live Docker gates, Action checks, packages and cross-platform coverage passed."

@@ -1,0 +1,87 @@
+name: CageProof
+description: Check the isolation settings of Docker containers that run AI agents, and fail the job when one is weakened.
+author: kdsmith18542
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  authorized:
+    description: Set to "true" to confirm that you own the Docker environment or have permission to test it. Anything else stops the Action before it contacts Docker.
+    required: true
+  command:
+    description: '"inspect" checks containers that are already running. "test" checks the image named in a policy file.'
+    default: inspect
+  containers:
+    description: Names or IDs of the running containers to inspect, separated by spaces or new lines. Required for inspect.
+    default: ""
+  name:
+    description: Target name recorded in an inspect report.
+    default: existing-containers
+  policy:
+    description: Path to the policy file, relative to the workspace. Required for test.
+    default: ""
+  timeout:
+    description: Time limit for the checks, such as 90s or 2m.
+    default: 2m
+  artifact-name:
+    description: Name of the report artifact. It must be unique within a workflow run.
+    default: cageproof-report
+
+outputs:
+  result:
+    description: '"pass", "fail" when a check failed, or "error" when the checks could not be completed.'
+    value: ${{ steps.check.outputs.result || 'error' }}
+  report:
+    description: Path to the JSON report. Empty when no report was written.
+    value: ${{ steps.check.outputs.report }}
+  summary:
+    description: Path to the Markdown summary. Empty when no report was written.
+    value: ${{ steps.check.outputs.summary }}
+  artifact-url:
+    description: URL of the report artifact. Empty when no report was written.
+    value: ${{ steps.upload.outputs.artifact-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the inputs
+      id: prepare
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh" prepare
+      env:
+        CAGEPROOF_INPUT_AUTHORIZED: ${{ inputs.authorized }}
+        CAGEPROOF_INPUT_COMMAND: ${{ inputs.command }}
+        CAGEPROOF_INPUT_CONTAINERS: ${{ inputs.containers }}
+        CAGEPROOF_INPUT_NAME: ${{ inputs.name }}
+        CAGEPROOF_INPUT_POLICY: ${{ inputs.policy }}
+        CAGEPROOF_INPUT_TIMEOUT: ${{ inputs.timeout }}
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version: ${{ steps.prepare.outputs.go-version }}
+        cache: false
+
+    - name: Run CageProof
+      id: check
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh" check
+      env:
+        CAGEPROOF_INPUT_AUTHORIZED: ${{ inputs.authorized }}
+        CAGEPROOF_INPUT_COMMAND: ${{ inputs.command }}
+        CAGEPROOF_INPUT_CONTAINERS: ${{ inputs.containers }}
+        CAGEPROOF_INPUT_NAME: ${{ inputs.name }}
+        CAGEPROOF_INPUT_POLICY: ${{ inputs.policy }}
+        CAGEPROOF_INPUT_TIMEOUT: ${{ inputs.timeout }}
+
+    - name: Keep the report
+      id: upload
+      if: ${{ !cancelled() && steps.check.outputs.report != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ steps.check.outputs.report }}
+          ${{ steps.check.outputs.summary }}
+        if-no-files-found: error

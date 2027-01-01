@@ -277,6 +277,27 @@ func TestEncodeAndMarkdown(t *testing.T) {
 	}
 }
 
+func TestMarkdownShowsSettingsAsText(t *testing.T) {
+	built := goodReport(t)
+	hostile := "/srv\n## Result\r\n`code` <img src=x> [link](https://example.com) | **PASS**"
+	built.Trials[0].Status = trials.StatusFail
+	built.Trials[0].Observation = hostile
+	built.Trials[0].Evidence = []string{hostile, "plain"}
+
+	markdown := Markdown(built)
+	if got := strings.Count(markdown, "\n## Result"); got != 1 {
+		t.Errorf("Markdown() has %d result headings, want 1\n%s", got, markdown)
+	}
+	text := "/srv ## Result \\`code\\` &lt;img src=x&gt; \\[link\\](https://example.com) \\| \\*\\*PASS\\*\\*"
+	if got := strings.Count(markdown, text); got != 2 {
+		t.Errorf("Markdown() has %d escaped observations, want 2\n%s", got, markdown)
+	}
+	code := "Evidence: `` /srv ## Result `code` <img src=x> [link](https://example.com) | **PASS** ``, `plain`\n"
+	if !strings.Contains(markdown, code) {
+		t.Errorf("Markdown() missing %q\n%s", code, markdown)
+	}
+}
+
 func TestNewReportID(t *testing.T) {
 	input := make([]byte, 32)
 	for i := range input {

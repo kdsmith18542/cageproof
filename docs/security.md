@@ -25,6 +25,7 @@ CageProof has not had an independent security review.
 - **Network:** CageProof connects only to the Docker daemon. It does not pull images or upload reports.
 - **Environment:** host environment variables are not passed to the containers.
 - **Report contents:** reports can include container names, users, network names, devices and mount paths. Environment variables, labels and commands of existing containers are not included, and an inline seccomp profile is replaced by its digest.
+- **GitHub Action:** the Action passes inputs to CageProof as data, never as shell code, and stops the runner from reading workflow commands in CageProof's output. It uses no secrets and needs no token permissions. See [GitHub Action](github-action.md#security).
 - **Cleanup:** `test` removes only the containers and network it created, including after a failed run. A cleanup failure exits with code 3.
 - **Report validation:** each report is validated against the embedded schema before it is written.
 
