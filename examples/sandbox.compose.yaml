@@ -1,0 +1,19 @@
+# A sandbox that passes every CageProof check.
+services:
+  agent:
+    image: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    command: ["sleep", "3600"]
+    init: true
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=16m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    networks: [sandbox]
+
+networks:
+  sandbox:
+    internal: true

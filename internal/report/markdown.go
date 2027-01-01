@@ -39,8 +39,8 @@ func Markdown(report *Report) string {
 	fmt.Fprintln(&out, "|---|---|---|---|---|")
 	for _, result := range report.Trials {
 		fmt.Fprintf(&out, "| `%s` — %s | **%s** | %s | %s | %s |\n",
-			result.ID, markdownCell(result.Title), strings.ToUpper(string(result.Status)),
-			result.Severity, result.Category, markdownCell(result.Observation))
+			result.ID, markdownText(result.Title), strings.ToUpper(string(result.Status)),
+			result.Severity, result.Category, markdownText(result.Observation))
 	}
 	fmt.Fprintln(&out)
 
@@ -54,11 +54,11 @@ func Markdown(report *Report) string {
 		fmt.Fprintln(&out, "## Failed or errored trials")
 		fmt.Fprintln(&out)
 		for _, result := range failed {
-			fmt.Fprintf(&out, "- **%s** (`%s`): %s\n", result.Title, result.ID, result.Observation)
+			fmt.Fprintf(&out, "- **%s** (`%s`): %s\n", markdownText(result.Title), result.ID, markdownText(result.Observation))
 			if result.Remediation != "" {
 				fmt.Fprintf(&out, "  - Remediation: %s\n", result.Remediation)
 			}
-			fmt.Fprintf(&out, "  - Evidence: `%s`\n", strings.Join(result.Evidence, "`, `"))
+			fmt.Fprintf(&out, "  - Evidence: %s\n", markdownCodeList(result.Evidence))
 		}
 		fmt.Fprintln(&out)
 	}
@@ -71,9 +71,33 @@ func Markdown(report *Report) string {
 	return out.String()
 }
 
-func markdownCell(value string) string {
-	value = strings.ReplaceAll(value, "\r\n", " ")
-	value = strings.ReplaceAll(value, "\n", " ")
-	value = strings.ReplaceAll(value, "\r", " ")
-	return strings.ReplaceAll(value, "|", `\|`)
+var (
+	lineBreaks      = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
+	markdownEscaper = strings.NewReplacer(
+		`\`, `\\`, "`", "\\`", "*", `\*`, "|", `\|`, "[", `\[`, "]", `\]`, "&", "&amp;", "<", "&lt;", ">", "&gt;",
+	)
+)
+
+// markdownText keeps a value on one line and shows its Markdown and HTML as
+// text. Mount paths and other settings come from the inspected containers.
+func markdownText(value string) string {
+	return markdownEscaper.Replace(lineBreaks.Replace(value))
+}
+
+// markdownCodeList renders values as code spans. Each span is delimited by
+// more backticks than the value contains, so a value cannot end it.
+func markdownCodeList(values []string) string {
+	spans := make([]string, len(values))
+	for index, value := range values {
+		value = lineBreaks.Replace(value)
+		fence := "`"
+		for strings.Contains(value, fence) {
+			fence += "`"
+		}
+		if len(fence) > 1 {
+			value = " " + value + " "
+		}
+		spans[index] = fence + value + fence
+	}
+	return strings.Join(spans, ", ")
 }

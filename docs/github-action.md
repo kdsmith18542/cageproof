@@ -1,0 +1,138 @@
+# GitHub Action
+
+The CageProof Action runs `cageproof inspect` or `cageproof test` in a
+workflow. The job fails when a check fails or cannot be completed. The report
+is added to the run summary and kept as an artifact in both cases.
+
+It needs a Linux runner with Docker, such as `ubuntu-latest`.
+
+## Check your sandbox on pull requests
+
+This workflow starts a sandbox with Docker Compose and checks its containers.
+It runs only when the files listed under `paths` change. Save it as
+`.github/workflows/cageproof.yml` and replace:
+
+- `COMMIT_SHA` with the [commit to use](#choose-a-commit);
+- `compose.yaml` and `sandbox/**` with the files that define your sandbox.
+
+```yaml
+name: CageProof
+
+on:
+  pull_request:
+    paths:
+      - compose.yaml
+      - sandbox/**
+      - .github/workflows/cageproof.yml
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the sandbox
+        id: sandbox
+        run: |
+          docker compose up --detach --wait
+          echo "containers=$(docker compose ps --all --quiet | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+
+      - uses: kdsmith18542/cageproof@COMMIT_SHA
+        with:
+          authorized: true
+          containers: ${{ steps.sandbox.outputs.containers }}
+```
+
+`docker compose ps --all` includes stopped containers, so a service that
+exited makes the Action report an error instead of being left out. If your
+Compose project has services that are meant to exit or are not part of the
+sandbox, list the containers to check by name instead.
+
+Any other way of starting the sandbox works too, as long as the containers are
+running when the Action starts and use the settings you deploy with.
+[`examples/sandbox.compose.yaml`](../examples/sandbox.compose.yaml) is a
+sandbox that passes every check.
+
+If this is a required status check, remove the `paths` filter. GitHub leaves a
+required check pending when a path filter skips its workflow.
+
+## Test an image
+
+`test` checks an image under CageProof's own container settings, as described
+in the [README](../README.md#test-an-image). Build or pull the image in an
+earlier step, because CageProof does not pull images.
+
+```yaml
+      - run: docker build --tag my-agent-sandbox:latest sandbox
+
+      - uses: kdsmith18542/cageproof@COMMIT_SHA
+        with:
+          authorized: true
+          command: test
+          policy: sandbox/cageproof.yaml
+```
+
+## Choose a commit
+
+CageProof has no release or version tag yet, so refer to the Action by the full
+SHA of a commit on `main`. This prints the newest one:
+
+```sh
+git ls-remote https://github.com/kdsmith18542/cageproof refs/heads/main
+```
+
+The Action builds CageProof from the commit you choose.
+
+## Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `authorized` | none, required | `true` confirms that you own the Docker environment or have permission to test it. With any other value the Action fails before it contacts Docker |
+| `command` | `inspect` | `inspect` or `test` |
+| `containers` | none | Names or IDs of running containers, separated by spaces or new lines. Required for `inspect` |
+| `name` | `existing-containers` | Target name in an `inspect` report |
+| `policy` | none | Path to the policy file, relative to the workspace. Required for `test` |
+| `timeout` | `2m` | Time limit for the checks |
+| `artifact-name` | `cageproof-report` | Name of the report artifact. Use a different name for each use of the Action in a workflow run, including matrix jobs |
+
+## Results
+
+| Situation | Job | `result` | Report kept |
+|---|---|---|---|
+| No check failed | Passes | `pass` | Yes |
+| At least one check failed | Fails | `fail` | Yes |
+| A check could not be completed | Fails | `error` | Yes |
+| Invalid input, missing authorization, missing or stopped container, or no Docker | Fails | `error` | No report is written |
+
+The job also fails if the report cannot be stored as an artifact.
+
+| Output | Description |
+|---|---|
+| `result` | `pass`, `fail` or `error` |
+| `report` | Path to the JSON report, or empty |
+| `summary` | Path to the Markdown summary, or empty |
+| `artifact-url` | URL of the report artifact, or empty |
+
+To read the outputs after a failure, give the step an `id` and use
+`if: ${{ !cancelled() }}` on the later step.
+
+## Security
+
+- **Forks:** the Action needs no secrets and no token permissions, so it works on pull requests from forks. Use the `pull_request` event. Do not use `pull_request_target` to start a sandbox from a pull request, because that runs the contributor's files with access to your secrets.
+- **Self-hosted runners:** starting a sandbox from a pull request runs the contributor's code on the runner. Use GitHub-hosted runners for public repositories.
+- **Report visibility:** anyone who can read the repository can read the run summary and download the artifact. Reports can include container names, users, network names, devices and mount paths, but not environment variables, labels or commands.
+- **Pinned dependencies:** the Action uses `actions/setup-go` and `actions/upload-artifact`, each pinned to a full commit SHA.
+
+## Limits
+
+- The Action checks only the containers you name. A pull request can also change the workflow or what it starts, so review changes to those files.
+- It checks the sandbox that the workflow starts. Settings that differ in production are not covered.
+- The Action installs the Go version CageProof needs, and that version stays on the `PATH` for later steps in the job. If the job builds Go code, set up Go again afterwards or use a separate job.
+- GitHub Enterprise Server is not supported.
+- The limits of the [checks](trials.md#not-covered) apply.

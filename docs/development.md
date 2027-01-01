@@ -11,6 +11,7 @@
 | `internal/runtime/docker` | Docker adapters for the test fixture and for existing containers, and opt-in `live`-tagged tests |
 | `internal/trials` | The 12 read-only containment checks |
 | `internal/report` | Report 0.1.0 JSON and Markdown rendering |
+| `action.yml`, `scripts/action.sh` | GitHub Action and its steps |
 | `schemas`, `examples` | Embedded JSON schemas and public examples |
 | `docs` | Checks, security design and this guide |
 
@@ -89,6 +90,7 @@ Linux x64 and Linux ARM64 must produce identical `cases.json`.
 |---|---|
 | `test` | `gofmt`, `go vet`, tests (race on Linux x64/ARM64 and macOS Intel, no race on Windows), CLI build, version output, example policy digest and unauthorized exit code 2 on all four platforms |
 | `docker_live` | On Linux x64 and Linux ARM64: pulls the pinned image, runs `-tags live` adapter tests, runs `inspect` and `test` end to end and writes validated gate artifacts |
+| `action` | On Linux x64 and Linux ARM64: runs the GitHub Action on a badly configured Compose sandbox, the fixed one and the example policy, then with missing authorization, a missing container and shell syntax in an input; checks each result and kept report |
 | `package` | Cross-compiles `cageproof` for Linux x64/ARM64, macOS x64/ARM64 and Windows x64/ARM64; checks archive contents, runs the packaged Linux binary and writes per-archive `.sha256` plus `SHA256SUMS` |
 | `cross_verify` | Verifies checksums, requires identical live gate cases from Linux x64 and ARM64, runs the packaged binary on all four platforms and checks version, policy digest and authorization refusal |
 | `coverage` | Requires every platform test status, both live gates, all six archives and checksum verification; writes a coverage table to the step summary |
@@ -96,7 +98,7 @@ Linux x64 and Linux ARM64 must produce identical `cases.json`.
 `.github/workflows/apple-silicon.yml` runs formatting, vet, race tests and CLI
 smoke checks on an Apple silicon Mac nightly. It does not run Docker. Actions
 in the workflows are pinned to full commit SHAs and Dependabot keeps them
-current.
+current, including those in `action.yml`.
 
 ## Release archives
 

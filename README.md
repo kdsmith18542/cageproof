@@ -93,6 +93,22 @@ docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb14
   --summary reports/containment-summary.md
 ```
 
+### GitHub Actions
+
+The CageProof Action runs either command in a workflow, fails the job when a
+check fails, and keeps the report as an artifact. It inspects containers that
+an earlier step started:
+
+```yaml
+- uses: kdsmith18542/cageproof@COMMIT_SHA
+  with:
+    authorized: true
+    containers: my-agent-1 my-agent-2
+```
+
+See [GitHub Action](docs/github-action.md) for a complete workflow, the inputs
+and how to pin a commit.
+
 ### Authorization
 
 `--authorized` confirms that you own the Docker environment or have permission
@@ -148,11 +164,13 @@ check a policy without running it:
 | Page | Contents |
 |---|---|
 | [Checks](docs/trials.md) | The 12 read-only containment checks, their evidence and what they do not cover |
+| [GitHub Action](docs/github-action.md) | Setup, inputs, outputs and limits of the Action |
 | [Security design](docs/security.md) | Container settings, behavior and trust assumptions |
 | [Development](docs/development.md) | Layout, tests, live Docker gate, CI jobs, packages and releases |
 | [Security policy](SECURITY.md) | Reporting vulnerabilities, scope and expectations |
 | [Changelog](CHANGELOG.md) | Current pre-release state and limitations |
 | [Policy schema](schemas/policy.schema.json) and [example](examples/policy.example.yaml) | Policy format |
+| [Sandbox example](examples/sandbox.compose.yaml) | Compose file that passes every check |
 | [Report schema](schemas/containment-report.schema.json) and [example](examples/containment-report.example.json) | Report format |
 
 ## Development
@@ -171,7 +189,7 @@ go test -tags live -p 1 -v ./internal/runtime/docker -run '^TestLive' -timeout 8
 ```
 
 CI runs native unit tests on Linux x64, Linux ARM64, macOS Intel and Windows,
-the live Docker suite and CLI end-to-end gate on both Linux architectures,
+the live Docker suite, CLI end-to-end gate and GitHub Action on both Linux architectures,
 cross-compiles checksummed archives for six targets, verifies identical live
 gate results across architectures, and replays packaged binaries on macOS and
 Windows. See [Development](docs/development.md).

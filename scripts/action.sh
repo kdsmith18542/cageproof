@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Steps of the GitHub Action in action.yml. Inputs arrive as CAGEPROOF_INPUT_*
+# environment variables and are only ever used as data.
+#
+#   action.sh prepare   check the inputs and report the Go version to install
+#   action.sh check     build CageProof, run it and publish the result
+set -euo pipefail
+
+action_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+command=$CAGEPROOF_INPUT_COMMAND
+
+# stop MESSAGE: fail without a result. MESSAGE must not contain input values.
+stop() {
+  echo "::error title=CageProof::$1"
+  {
+    echo "## CageProof: error"
+    echo
+    echo "No check result was recorded. $1"
+  } >> "$GITHUB_STEP_SUMMARY"
+  exit "${2:-2}"
+}
+
+prepare() {
+  [ "$RUNNER_OS" = Linux ] || stop "This Action needs a Linux runner with Docker."
+  [ "$CAGEPROOF_INPUT_AUTHORIZED" = true ] ||
+    stop "Set the authorized input to true only if you own this Docker environment or have permission to test it."
+
+  case $command in
+    inspect)
+      [[ $CAGEPROOF_INPUT_CONTAINERS =~ [^[:space:]] ]] ||
+        stop "The containers input is empty. Name at least one running container."
+      [ -z "$CAGEPROOF_INPUT_POLICY" ] || stop "The policy input applies only to the test command."
+      ;;
+    test)
+      [ -n "$CAGEPROOF_INPUT_POLICY" ] || stop "The test command needs the policy input."
+      [ -z "$CAGEPROOF_INPUT_CONTAINERS" ] || stop "The containers input applies only to the inspect command."
+      ;;
+    *) stop "The command input must be inspect or test." ;;
+  esac
+
+  local go_version
+  go_version=$(sed -n 's/^go \([0-9.]*\)$/\1/p' "$action_dir/go.mod")
+  [ -n "$go_version" ] || stop "The Go version is missing from go.mod." 3
+  echo "go-version=$go_version" >> "$GITHUB_OUTPUT"
+}
+
+check() {
+  local work report summary
+  work=$(mktemp -d "$RUNNER_TEMP/cageproof.XXXXXXXX")
+  report=$work/containment-report.json
+  summary=$work/containment-summary.md
+
+  # The caller's Go settings do not apply to this build.
+  env GOFLAGS= GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 \
+    go -C "$action_dir" build -trimpath -buildvcs=false -o "$work/cageproof" ./cmd/cageproof ||
+    stop "CageProof could not be built. See the job log." 3
+
+  local args=("$command" --authorized "--timeout=$CAGEPROOF_INPUT_TIMEOUT" "--output=$report" "--summary=$summary")
+  if [ "$command" = inspect ]; then
+    local containers
+    read -r -d '' -a containers <<< "$CAGEPROOF_INPUT_CONTAINERS" || true
+    args+=("--name=$CAGEPROOF_INPUT_NAME" -- "${containers[@]}")
+  else
+    args+=("--policy=$CAGEPROOF_INPUT_POLICY")
+  fi
+
+  # Messages can quote inputs and container settings, so the runner must not
+  # read workflow commands in them.
+  local token code=0
+  token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  echo "::stop-commands::$token"
+  "$work/cageproof" "${args[@]}" 2>&1 || code=$?
+  if [ "$code" -ne 0 ] && [ -s "$summary" ]; then
+    echo
+    cat "$summary"
+  fi
+  echo
+  echo "::$token::"
+
+  if [ ! -s "$report" ] || [ ! -s "$summary" ]; then
+    [ "$code" -ne 0 ] || code=3
+    stop "CageProof did not complete and wrote no report. See the job log." "$code"
+  fi
+  local result message
+  case $code in
+    0) result=pass message="No check failed." ;;
+    1) result=fail message="At least one check failed. The run summary and the report name the containers and settings." ;;
+    *) result=error message="At least one check could not be completed, so this is not a pass." ;;
+  esac
+  {
+    echo "result=$result"
+    echo "report=$report"
+    echo "summary=$summary"
+  } >> "$GITHUB_OUTPUT"
+  {
+    echo "## CageProof: $result"
+    echo
+    echo "$message"
+    echo
+    # GitHub drops a step summary larger than 1 MiB.
+    if [ "$(wc -c < "$summary")" -le 1000000 ]; then
+      cat "$summary"
+    else
+      echo "The summary is too long to show here. It is in the report artifact."
+    fi
+  } >> "$GITHUB_STEP_SUMMARY"
+  [ "$code" -eq 0 ] || echo "::error title=CageProof::$message"
+  exit "$code"
+}
+
+case ${1:-} in
+  prepare) prepare ;;
+  check) check ;;
+  *) echo "usage: action.sh prepare|check" >&2; exit 2 ;;
+esac

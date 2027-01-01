@@ -10,6 +10,8 @@ versioned binary release has been published yet.
 - Strict policy v0.1 parsing with YAML unknown-key rejection and SHA-256 policy digests.
 - Docker target adapter that creates an internal network and two hardened containers, inspects them, and cleans up containers and networks even after failed runs.
 - `cageproof inspect`, which applies the checks to running containers named on the command line without changing them. It uses the same authorization gate, exit codes and report format as `cageproof test`.
+- GitHub Action that runs `inspect` or `test` in a workflow, fails the job when a check fails or cannot be completed, and keeps the report as an artifact and in the run summary.
+- Example Compose sandbox that passes every check.
 - Twelve read-only containment checks covering privileged mode, runtime socket mounts, host mounts, devices, privilege escalation, capabilities, user, shared namespaces, security profiles, read-only root filesystem, network and PID limit, with evidence and remediation per check.
 - Schema-validated containment report 0.1.0 JSON and optional Markdown summary.
 - Explicit authorization gate (`--authorized` or `CAGEPROOF_AUTHORIZED=1`) before contacting Docker, with documented exit codes 0/1/2/3.
@@ -22,6 +24,7 @@ versioned binary release has been published yet.
 - `isolation.runtime-socket` also fails when a mounted host directory is a standard location for a runtime socket.
 - `isolation.cap-drop-all` also fails in privileged mode.
 - `isolation.non-root` reports an error for user names other than `root`, because a name does not show the user ID.
+- Markdown summaries show container settings as plain text, so Markdown or HTML in a mount path or other setting is not rendered.
 - Configuration digests cover device requests, device rules, shared namespaces and protected system paths, so they differ from digests in earlier reports.
 
 ### Fixed
