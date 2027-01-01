@@ -1,0 +1,64 @@
+name: apple-silicon
+
+# The cross-platform test job from ci.yml on an Apple silicon Mac, once a night.
+# Like DotProof's nightly workflow, this is separate because GitHub-hosted
+# Apple silicon runners are not reliably available for pull requests.
+# The live Docker gate stays Linux-only: macOS runners do not provide a Linux
+# container engine.
+on:
+  schedule:
+    - cron: "17 4 * * *" # 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cageproof-apple-silicon
+  cancel-in-progress: true
+
+jobs:
+  apple-silicon:
+    name: Apple silicon
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: go test -race -timeout 10m ./...
+
+      - name: Build and smoke-test the CLI
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^var version = "\(.*\)"/\1/p' cmd/cageproof/main.go)
+          mkdir -p bin
+          go build -trimpath -ldflags "-s -w -X main.version=${version}" -o bin/cageproof ./cmd/cageproof
+          bin/cageproof version
+          bin/cageproof validate --policy examples/policy.example.yaml
+          set +e
+          bin/cageproof test --policy examples/policy.example.yaml > /tmp/cageproof-unauthorized.out 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 2 ]; then
+            echo "Expected exit 2 without --authorized, got $code"
+            exit 1
+          fi
+          grep -qF "refusing target execution without authorization confirmation" /tmp/cageproof-unauthorized.out
