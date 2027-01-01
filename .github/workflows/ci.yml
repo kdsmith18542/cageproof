@@ -482,3 +482,27 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+
+  docker_live_checks:
+    name: Docker live checks
+    needs: docker_live
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both live Docker gate legs
+        run: echo "Linux amd64 and arm64 live Docker gates passed."
+
+  go_checks:
+    name: Go checks
+    needs: [coverage, docker_live_checks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every CI gate
+        env:
+          COVERAGE: ${{ needs.coverage.result }}
+          DOCKER_LIVE: ${{ needs.docker_live_checks.result }}
+        run: |
+          set -euo pipefail
+          test "$COVERAGE" = "success"
+          test "$DOCKER_LIVE" = "success"
+          echo "All Go checks, live Docker gates, packages and cross-platform coverage passed."
