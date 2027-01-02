@@ -30,11 +30,13 @@ go build -o bin/cageproof ./cmd/cageproof
 ```
 
 The race detector needs a C toolchain. Unit tests do not need Docker and run
-on Linux, macOS and Windows. Policy parsing has a fuzz target whose seed corpus
-runs as part of `go test ./...`; run longer fuzzing sessions with:
+on Linux, macOS and Windows. Policy parsing and strict report decoding have
+fuzz targets whose seed corpus runs as part of `go test ./...`; run longer
+fuzzing sessions with:
 
 ```sh
 go test -fuzz=FuzzParse -fuzztime=10s ./internal/policy
+go test -fuzz=FuzzDecode -fuzztime=10s ./internal/report
 ```
 
 The CLI's authorization gate can be checked without Docker:
@@ -171,4 +173,4 @@ checksum files and release notes. A version with a suffix such as `-dev` or
 - Docker with Linux containers is the only supported runtime. CI live checks cover the pinned Alpine image on Linux x64 and ARM64, not arbitrary images or Docker versions.
 - macOS and Windows CI do not run Docker; they cover unit tests, cross-compiled packages and non-Docker CLI behavior (version, policy validation, authorization refusal).
 - macOS ARM64 and Windows ARM64 are cross-compiled packages, not natively tested in CI; macOS ARM64 is smoke-tested nightly without Docker.
-- Reports are unsigned and scoped to the tested configuration. The checks do not exercise network isolation, credentials, escapes or runtime vulnerabilities in Docker or the kernel.
+- Reports are unsigned by default unless `--signing-key` is used, and every report is scoped to the tested configuration. The checks do not exercise network isolation, credentials, escapes or runtime vulnerabilities in Docker or the kernel.

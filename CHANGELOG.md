@@ -21,7 +21,7 @@ versioned binary release has been published yet.
 - Schema-validated containment report 0.1.0 JSON and optional Markdown summary.
 - Explicit authorization gate (`--authorized` or `CAGEPROOF_AUTHORIZED=1`) before contacting Docker, with documented exit codes 0/1/2/3.
 - Cross-platform CI on Linux x64, Linux ARM64, macOS Intel and Windows; live Docker tests and CLI end-to-end gate on Linux x64/ARM64; checksummed archives for six targets; nightly Apple silicon workflow and manual release workflow.
-- Seed corpus and fuzz target for strict policy parsing (`FuzzParse`).
+- Seed corpus and fuzz target for strict policy parsing (`FuzzParse`) and strict report decoding (`FuzzDecode`).
 
 ### Changed
 
@@ -47,6 +47,6 @@ versioned binary release has been published yet.
 ### Limitations in this release
 
 - Docker with Linux containers is the only supported target. The checks read configuration only and do not attempt escapes, network access, or credential probes.
-- A pass is scoped to the tested configuration and is not containment proof. Reports are unsigned.
+- A pass is scoped to the tested configuration and is not containment proof. Reports are unsigned by default; optional Ed25519 signing requires consumers to verify with a trusted public key.
 - Live Docker CI covers the pinned Alpine example image on Linux x64 and ARM64 only; macOS and Windows CI covers unit tests, cross-compiled packages and non-Docker CLI behavior.
 - No independent security review has been performed.
