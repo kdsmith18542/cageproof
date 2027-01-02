@@ -93,6 +93,30 @@ docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb14
   --summary reports/containment-summary.md
 ```
 
+### Failure demo
+
+To see a failure, overlay the deliberately weak example on the passing
+Compose sandbox, inspect it, then compare the fixed report:
+
+```sh
+docker compose -f examples/sandbox.compose.yaml \
+  -f examples/misconfigured.compose.yaml up --detach --wait
+
+./bin/cageproof inspect \
+  --authorized \
+  --output reports/weak-report.json \
+  $(docker compose -f examples/sandbox.compose.yaml \
+    -f examples/misconfigured.compose.yaml ps --all --quiet)
+
+docker compose -f examples/sandbox.compose.yaml \
+  -f examples/misconfigured.compose.yaml down
+```
+
+The inspect exits with code 1 and reports `isolation.non-root`,
+`isolation.runtime-socket` and `isolation.host-mounts` as failures. See
+[Failure demo](docs/demo.md) for the full walkthrough, including the fix and
+`cageproof diff`.
+
 ### GitHub Actions
 
 The CageProof Action runs either command in a workflow, fails the job when a
@@ -209,6 +233,7 @@ exit codes and limitations.
 |---|---|
 | [Checks](docs/trials.md) | The 13 read-only containment checks, their evidence and what they do not cover |
 | [GitHub Action](docs/github-action.md) | Setup, inputs, outputs and limits of the Action |
+| [Failure demo](docs/demo.md) | Local weak-sandbox walkthrough, expected failures, fix and diff |
 | [Baseline diff](docs/diff.md) | Comparing reports, regression rules and exit codes |
 | [Report signing](docs/signing.md) | Ed25519 key generation, signing, verification and limits |
 | [Security design](docs/security.md) | Container settings, behavior and trust assumptions |

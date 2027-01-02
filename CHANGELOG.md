@@ -15,7 +15,7 @@ versioned binary release has been published yet.
 - Optional Ed25519 report signing via `--signing-key` on `test` and `inspect`, `cageproof keygen` for PKCS#8/PKIX PEM key pairs, and `cageproof verify` for signature verification and tamper detection. Signed reports remain schema 0.1.0.
 - GitHub Action `signing-key` input and `signed` output, with the CI Action job generating a test key, signing the fixed-sandbox report and verifying its signature.
 - GitHub Action that runs `inspect` or `test` in a workflow, fails the job when a check fails or cannot be completed, and keeps the report as an artifact and in the run summary.
-- Example Compose sandbox that passes every check.
+- Example Compose sandbox that passes every check, plus a deliberately weak overlay and walkthrough in `docs/demo.md` that is also used by the Action CI job and shown to produce three documented failures.
 - Thirteen read-only containment checks covering privileged mode, runtime socket mounts, host mounts, devices, privilege escalation, capabilities, user and groups, shared namespaces, security profiles, read-only root filesystem, network, PID limit, and memory/CPU limits, with evidence and remediation per check.
 - `resource.memory-cpu-limits` requires positive `HostConfig.Memory` and `HostConfig.NanoCPUs` values; the example Compose sandbox sets both limits.
 - Schema-validated containment report 0.1.0 JSON and optional Markdown summary.

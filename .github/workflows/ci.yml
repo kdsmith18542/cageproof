@@ -296,14 +296,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat > weak.compose.yaml <<'YAML'
-          services:
-            agent:
-              user: "0:0"
-              volumes:
-                - /var/run/docker.sock:/var/run/docker.sock
-          YAML
-          docker compose -f "$COMPOSE_FILE" -f weak.compose.yaml up --detach --wait
+          docker compose -f "$COMPOSE_FILE" -f cageproof/examples/misconfigured.compose.yaml up --detach --wait
           echo "containers=$(docker compose ps --all --quiet | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
 
       - name: Inspect the badly configured sandbox
