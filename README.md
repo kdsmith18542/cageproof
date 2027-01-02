@@ -18,10 +18,10 @@ report formats may change.
 
 ## What it does
 
-Both commands apply the same 12 read-only [checks](docs/trials.md), covering
-privileges, mounts, devices, capabilities, user, namespaces, security profiles,
-root filesystem, network and PID limit. Both write a schema-validated JSON
-report and, optionally, a Markdown summary.
+Both commands apply the same 13 read-only [checks](docs/trials.md), covering
+privileges, mounts, devices, capabilities, user and groups, namespaces,
+security profiles, root filesystem, network, and PID, memory and CPU limits.
+Both write a schema-validated JSON report and, optionally, a Markdown summary.
 
 `cageproof inspect` checks running containers that you name. It reads their
 configuration from Docker and does not create, change, stop or remove anything.
@@ -207,7 +207,7 @@ exit codes and limitations.
 
 | Page | Contents |
 |---|---|
-| [Checks](docs/trials.md) | The 12 read-only containment checks, their evidence and what they do not cover |
+| [Checks](docs/trials.md) | The 13 read-only containment checks, their evidence and what they do not cover |
 | [GitHub Action](docs/github-action.md) | Setup, inputs, outputs and limits of the Action |
 | [Baseline diff](docs/diff.md) | Comparing reports, regression rules and exit codes |
 | [Report signing](docs/signing.md) | Ed25519 key generation, signing, verification and limits |

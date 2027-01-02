@@ -214,7 +214,7 @@ func TestTestAuthorizedFlagEmitsValidReport(t *testing.T) {
 	if code != ExitPass {
 		t.Fatalf("code = %d, want 0; stderr: %s", code, stderr)
 	}
-	if !strings.Contains(stderr, "CageProof: 12 passed, 0 failed, 0 errors, 0 skipped.") {
+	if !strings.Contains(stderr, "CageProof: 13 passed, 0 failed, 0 errors, 0 skipped.") {
 		t.Fatalf("unexpected stderr summary: %q", stderr)
 	}
 	var decoded report.Report
@@ -227,7 +227,7 @@ func TestTestAuthorizedFlagEmitsValidReport(t *testing.T) {
 	if decoded.Generator.Version != "0.1.0-test" || decoded.GeneratedAt != "2026-12-16T06:30:00Z" {
 		t.Fatalf("unexpected generator/time: %+v %q", decoded.Generator, decoded.GeneratedAt)
 	}
-	if decoded.Summary.Total != 12 || decoded.Summary.Passed != 12 {
+	if decoded.Summary.Total != 13 || decoded.Summary.Passed != 13 {
 		t.Fatalf("unexpected summary: %+v", decoded.Summary)
 	}
 	if provider.prepareCalls != 1 || provider.closeCalls != 1 {
@@ -290,7 +290,7 @@ func TestTestWritesOutputAndSummaryFiles(t *testing.T) {
 		t.Fatalf("read summary artifact: %v", err)
 	}
 	summary := string(summaryData)
-	for _, want := range []string{"# CageProof containment summary", "| 12 | 12 | 0 | 0 | 0 | none |", "## Limitations"} {
+	for _, want := range []string{"# CageProof containment summary", "| 13 | 13 | 0 | 0 | 0 | none |", "## Limitations"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary missing %q:\n%s", want, summary)
 		}
@@ -319,7 +319,7 @@ func TestTestExitCodesForFailuresAndHarnessErrors(t *testing.T) {
 		if provider.closeCalls != 1 {
 			t.Fatalf("cleanup calls = %d, want 1", provider.closeCalls)
 		}
-		if !strings.Contains(stderr, "11 passed, 1 failed, 0 errors, 0 skipped") {
+		if !strings.Contains(stderr, "12 passed, 1 failed, 0 errors, 0 skipped") {
 			t.Fatalf("unexpected stderr summary: %q", stderr)
 		}
 	})
@@ -514,7 +514,7 @@ func TestInspectReportsNamedContainers(t *testing.T) {
 	if err := decoded.Validate(); err != nil {
 		t.Fatalf("report Validate() error = %v", err)
 	}
-	if decoded.Target.Name != "agents" || decoded.Policy.Name != report.BuiltinChecksName || decoded.Summary.Passed != 12 {
+	if decoded.Target.Name != "agents" || decoded.Policy.Name != report.BuiltinChecksName || decoded.Summary.Passed != 13 {
 		t.Fatalf("unexpected report: %+v %+v %+v", decoded.Target, decoded.Policy, decoded.Summary)
 	}
 	if strings.Join(decoded.Limitations, "\n") != strings.Join(report.ContainerLimitations, "\n") {

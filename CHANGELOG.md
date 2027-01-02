@@ -15,7 +15,8 @@ versioned binary release has been published yet.
 - Optional Ed25519 report signing via `--signing-key` on `test` and `inspect`, `cageproof keygen` for PKCS#8/PKIX PEM key pairs, and `cageproof verify` for signature verification and tamper detection. Signed reports remain schema 0.1.0.
 - GitHub Action that runs `inspect` or `test` in a workflow, fails the job when a check fails or cannot be completed, and keeps the report as an artifact and in the run summary.
 - Example Compose sandbox that passes every check.
-- Twelve read-only containment checks covering privileged mode, runtime socket mounts, host mounts, devices, privilege escalation, capabilities, user, shared namespaces, security profiles, read-only root filesystem, network and PID limit, with evidence and remediation per check.
+- Thirteen read-only containment checks covering privileged mode, runtime socket mounts, host mounts, devices, privilege escalation, capabilities, user and groups, shared namespaces, security profiles, read-only root filesystem, network, PID limit, and memory/CPU limits, with evidence and remediation per check.
+- `resource.memory-cpu-limits` requires positive `HostConfig.Memory` and `HostConfig.NanoCPUs` values; the example Compose sandbox sets both limits.
 - Schema-validated containment report 0.1.0 JSON and optional Markdown summary.
 - Explicit authorization gate (`--authorized` or `CAGEPROOF_AUTHORIZED=1`) before contacting Docker, with documented exit codes 0/1/2/3.
 - Cross-platform CI on Linux x64, Linux ARM64, macOS Intel and Windows; live Docker tests and CLI end-to-end gate on Linux x64/ARM64; checksummed archives for six targets; nightly Apple silicon workflow and manual release workflow.

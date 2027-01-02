@@ -59,8 +59,8 @@ func resultByID(t *testing.T, results []Result, id string) Result {
 
 func TestDefaultSuitePassesKnownGoodFixture(t *testing.T) {
 	results := Run(context.Background(), DefaultSuite(), baselineObservation())
-	if len(results) != 12 {
-		t.Fatalf("got %d trials, want 12", len(results))
+	if len(results) != 13 {
+		t.Fatalf("got %d trials, want 13", len(results))
 	}
 	seen := map[string]bool{}
 	for _, result := range results {
@@ -179,6 +179,8 @@ func TestKnownBadFixturesFailTheirTargetedTrial(t *testing.T) {
 			value := int64(0)
 			o.Sandboxes[1].PidsLimit = &value
 		}},
+		{"unlimited memory", "resource.memory-cpu-limits", func(o *runtime.Observation) { o.Sandboxes[0].Memory = 0 }},
+		{"negative cpu", "resource.memory-cpu-limits", func(o *runtime.Observation) { o.Sandboxes[1].NanoCPUs = -1 }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

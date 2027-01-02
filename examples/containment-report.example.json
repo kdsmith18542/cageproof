@@ -17,8 +17,8 @@
     "digest": "cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b"
   },
   "summary": {
-    "total": 12,
-    "passed": 12,
+    "total": 13,
+    "passed": 13,
     "failed": 0,
     "errors": 0,
     "skipped": 0,
@@ -192,6 +192,20 @@
         "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.PidsLimit=64"
       ],
       "remediation": "Set HostConfig.PidsLimit to a small positive value such as 64."
+    },
+    {
+      "id": "resource.memory-cpu-limits",
+      "category": "resource",
+      "title": "Apply positive memory and CPU limits to every sandbox",
+      "severity": "medium",
+      "status": "pass",
+      "observation": "Every observed sandbox has positive memory and CPU limits (2 sandbox(es) checked).",
+      "duration_ms": 0,
+      "evidence": [
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.Memory=268435456,NanoCPUs=500000000",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.Memory=268435456,NanoCPUs=500000000"
+      ],
+      "remediation": "Set HostConfig.Memory and HostConfig.NanoCPUs to small positive values such as 256 MiB (268435456 bytes) and 0.5 CPU (500000000 nanocpus)."
     }
   ],
   "limitations": [

@@ -12,6 +12,8 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
     networks: [sandbox]
 
 networks:

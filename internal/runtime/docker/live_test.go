@@ -102,6 +102,7 @@ func TestLivePrepareSuiteAndCleanup(t *testing.T) {
 		if !sandbox.Running || sandbox.Privileged || !sandbox.ReadonlyRootfs ||
 			sandbox.User != sandboxUser || len(sandbox.CapDrop) != 1 || sandbox.CapDrop[0] != "ALL" ||
 			len(sandbox.CapAdd) != 0 || sandbox.PidsLimit == nil || *sandbox.PidsLimit != sandboxPids ||
+			sandbox.Memory != sandboxMemory || sandbox.NanoCPUs != sandboxNanoCPUs ||
 			len(sandbox.Devices) != 0 || len(sandbox.Networks) != 1 || !sandbox.Networks[0].Internal ||
 			sandbox.Networks[0].Name != provider.networkName {
 			t.Fatalf("unexpected live sandbox inspection: %+v", sandbox)

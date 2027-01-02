@@ -1,6 +1,6 @@
 # Checks
 
-Reports call each check a trial. All 12 read the Docker configuration of running containers, and `cageproof test` and `cageproof inspect` apply the same ones. None of them runs commands in a container or sends network traffic.
+Reports call each check a trial. All 13 read the Docker configuration of running containers, and `cageproof test` and `cageproof inspect` apply the same ones. None of them runs commands in a container or sends network traffic.
 
 ## Results
 
@@ -29,6 +29,7 @@ An `error` is never counted as a pass or a failure.
 | `isolation.read-only-rootfs` | medium | The root filesystem is read-only | `HostConfig.ReadonlyRootfs` |
 | `egress.network-isolation` | high | Networking is disabled, or every attached network is internal | `HostConfig.NetworkMode`, network `Internal` |
 | `resource.pids-limit` | medium | A positive PID limit is set | `HostConfig.PidsLimit` |
+| `resource.memory-cpu-limits` | medium | Positive memory and CPU limits are set | `HostConfig.Memory`, `HostConfig.NanoCPUs` |
 
 A privileged container also fails the device, capability and security profile checks, because privileged mode overrides those settings. Docker switches SELinux labels off for containers that share the host's process or IPC namespace, so those containers also fail `isolation.security-profiles`.
 
@@ -45,4 +46,4 @@ A pass does not cover these settings:
 - GPUs exposed through a custom container runtime and environment variables instead of a device request;
 - processes started with `docker exec`, which can use a different user or privileges;
 - host services and other containers reachable on an attached internal network;
-- memory and CPU limits, and how high the PID limit is.
+- how high the memory, CPU and PID limits are, or whether they are appropriate for the workload.

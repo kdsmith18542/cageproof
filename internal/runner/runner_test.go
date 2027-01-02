@@ -120,7 +120,7 @@ func TestRunBuildsReportAndAlwaysCloses(t *testing.T) {
 	if err := built.Validate(); err != nil {
 		t.Fatalf("report Validate() error = %v", err)
 	}
-	if built.Summary.Total != 12 || built.Summary.Passed != 12 || built.Summary.Errors != 0 {
+	if built.Summary.Total != 13 || built.Summary.Passed != 13 || built.Summary.Errors != 0 {
 		t.Fatalf("unexpected summary: %+v", built.Summary)
 	}
 	if built.Target.ConfigurationDigest == "" || len(built.Target.ConfigurationDigest) != 64 {
@@ -201,7 +201,7 @@ func TestRunCancelledContextBecomesTrialErrorsNotFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if built.Summary.Errors != 12 || built.Summary.Failed != 0 || built.Summary.Passed != 0 {
+	if built.Summary.Errors != 13 || built.Summary.Failed != 0 || built.Summary.Passed != 0 {
 		t.Fatalf("unexpected summary after cancellation: %+v", built.Summary)
 	}
 	if report.ExitCode(built) != 3 {

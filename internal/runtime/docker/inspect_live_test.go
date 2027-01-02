@@ -218,6 +218,8 @@ func TestLiveInspectFailsMisconfiguredContainers(t *testing.T) {
 		}, []string{"egress.network-isolation"}},
 		{"host-network", func(_ *container.Config, host *container.HostConfig) { host.NetworkMode = "host" }, []string{"egress.network-isolation"}},
 		{"pids", func(_ *container.Config, host *container.HostConfig) { host.PidsLimit = nil }, []string{"resource.pids-limit"}},
+		{"memory", func(_ *container.Config, host *container.HostConfig) { host.Memory = 0 }, []string{"resource.memory-cpu-limits"}},
+		{"cpu", func(_ *container.Config, host *container.HostConfig) { host.NanoCPUs = 0 }, []string{"resource.memory-cpu-limits"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
