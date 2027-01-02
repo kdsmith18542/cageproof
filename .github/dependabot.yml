@@ -1,4 +1,4 @@
-# Keeps the GitHub Actions in .github/workflows current. The workflows pin each Action to a full
+# Keeps GitHub Actions and Go modules current. The workflows pin each Action to a full
 # commit SHA with its version in a comment; Dependabot updates both together in one weekly PR.
 version: 2
 updates:
@@ -12,3 +12,13 @@ updates:
           - "*"
     commit-message:
       prefix: ci
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: deps
