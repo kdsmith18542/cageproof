@@ -36,6 +36,11 @@ type Config struct {
 	Now              time.Time
 	CleanupTimeout   time.Duration
 
+	// ResolvedImage and ResolvedCommand carry the Compose fixture target
+	// resolved by the CLI for policies with Fixture set.
+	ResolvedImage   string
+	ResolvedCommand []string
+
 	// TargetName, Containers and ComposeProject are used by Inspect only.
 	TargetName     string
 	Containers     []string
@@ -73,12 +78,22 @@ func Run(ctx context.Context, cfg Config) (*report.Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("run: %w", err)
 	}
+	target := cfg.Policy.Target
+	if cfg.Policy.Fixture != nil {
+		target.Image = cfg.ResolvedImage
+		target.Command = append([]string(nil), cfg.ResolvedCommand...)
+		if err := target.Validate(); err != nil {
+			return nil, fmt.Errorf("run: resolved fixture target: %w", err)
+		}
+	} else if cfg.ResolvedImage != "" || len(cfg.ResolvedCommand) > 0 {
+		return nil, errors.New("run: resolved target override requires a fixture policy")
+	}
 	obs, results, err := observe(ctx, cfg, runtime.Request{
 		RunID:        cfg.RunID,
 		PolicyName:   cfg.Policy.Name,
-		TargetName:   cfg.Policy.Target.Name,
-		Image:        cfg.Policy.Target.Image,
-		Command:      append([]string(nil), cfg.Policy.Target.Command...),
+		TargetName:   target.Name,
+		Image:        target.Image,
+		Command:      append([]string(nil), target.Command...),
 		SandboxCount: runtime.DefaultSandboxCount,
 	})
 	if err != nil {

@@ -21,7 +21,8 @@ CageProof has not had an independent security review.
 
 - **Authorization:** `test` and `inspect` require `--authorized` or `CAGEPROOF_AUTHORIZED=1` before they contact Docker.
 - **Existing containers:** `inspect` uses only Docker API calls that read the daemon version, the running container list when selecting a Compose project, container configuration and network configuration. It may read a local Compose file on the CLI to resolve the project name. It does not create, start, stop, change or remove containers or networks, and runs nothing inside them.
-- **Code execution:** in `test`, the containers run the policy's command, and the image's entrypoint if it has one. The checks themselves run nothing inside a container.
+- **Code execution:** in `test`, the containers run the policy's command (or the image and command resolved from a policy `fixture` Compose service), and the image's entrypoint if it has one. The checks themselves run nothing inside a container.
+- **Compose fixtures:** a `fixture` policy reads the referenced local Compose file and uses only the named service's `image` and `command` list. It does not run Docker Compose or apply other service settings; those are checked on running containers with `inspect`.
 - **Network:** CageProof connects only to the Docker daemon. It does not pull images or upload reports.
 - **Environment:** host environment variables are not passed to the containers.
 - **Report contents:** reports can include container names, users, network names, devices and mount paths. Environment variables, labels and commands of existing containers are not included, and an inline seccomp profile is replaced by its digest.

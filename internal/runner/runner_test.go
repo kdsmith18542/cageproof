@@ -131,6 +131,39 @@ func TestRunBuildsReportAndAlwaysCloses(t *testing.T) {
 	}
 }
 
+func TestRunUsesResolvedFixtureTarget(t *testing.T) {
+	loaded := examplePolicy(t)
+	fixture := *loaded
+	fixture.Target.Image = ""
+	fixture.Target.Command = nil
+	fixture.Fixture = &policy.Fixture{ComposeFile: "compose.yaml", Service: "agent"}
+	fixtureDigest, err := fixture.Digest()
+	if err != nil {
+		t.Fatalf("fixture Digest() error = %v", err)
+	}
+	provider := &fakeProvider{obs: baselineObservation()}
+	cfg := Config{
+		Policy: &fixture, Provider: provider,
+		GeneratorVersion: "0.1.0-test", RunID: "0123456789abcdef",
+		ReportID:      strings.Repeat("c", 64),
+		Now:           time.Date(2026, 12, 16, 6, 30, 0, 0, time.UTC),
+		ResolvedImage: "alpine:3.22", ResolvedCommand: []string{"sleep", "900"},
+	}
+	built, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if provider.lastRequest.Image != "alpine:3.22" || strings.Join(provider.lastRequest.Command, " ") != "sleep 900" {
+		t.Fatalf("unexpected fixture request: %+v", provider.lastRequest)
+	}
+	if built.Policy.Digest != fixtureDigest || built.Summary.Total != 13 || built.Summary.Passed != 13 {
+		t.Fatalf("unexpected report policy/summary: %+v %+v", built.Policy, built.Summary)
+	}
+	if provider.closeCalls != 1 {
+		t.Fatalf("close calls = %d, want 1", provider.closeCalls)
+	}
+}
+
 func TestRunCleansUpAfterPrepareFailure(t *testing.T) {
 	sentinel := errors.New("prepare failed")
 	provider := &fakeProvider{prepareErr: sentinel}
@@ -225,6 +258,17 @@ func TestRunValidatesConfigurationBeforePreparing(t *testing.T) {
 		"non-hex run id":    func(c *Config) { c.RunID = strings.Repeat("z", 16) },
 		"invalid report id": func(c *Config) { c.ReportID = "bad" },
 		"empty generator":   func(c *Config) { c.GeneratorVersion = "" },
+		"override without fixture": func(c *Config) {
+			c.ResolvedImage = "alpine:3.22"
+			c.ResolvedCommand = []string{"sleep", "1"}
+		},
+		"fixture without resolved target": func(c *Config) {
+			fixture := *c.Policy
+			fixture.Target.Image = ""
+			fixture.Target.Command = nil
+			fixture.Fixture = &policy.Fixture{ComposeFile: "compose.yaml", Service: "agent"}
+			c.Policy = &fixture
+		},
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {

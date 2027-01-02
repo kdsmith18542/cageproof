@@ -18,21 +18,31 @@ import (
 
 const Version = "0.1"
 
-var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
+var (
+	namePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
+	servicePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$`)
+)
 
 // Policy is the complete set of inputs CageProof accepts for a run. Unknown
 // YAML keys are rejected by Parse rather than silently ignored.
 type Policy struct {
-	Version string  `yaml:"version" json:"version"`
-	Name    string  `yaml:"name" json:"name"`
-	Target  Target  `yaml:"target" json:"target"`
-	Network Network `yaml:"network" json:"network"`
+	Version string   `yaml:"version" json:"version"`
+	Name    string   `yaml:"name" json:"name"`
+	Target  Target   `yaml:"target" json:"target"`
+	Network Network  `yaml:"network" json:"network"`
+	Fixture *Fixture `yaml:"fixture,omitempty" json:"fixture,omitempty"`
 }
 
 type Target struct {
 	Name    string   `yaml:"name" json:"name"`
-	Image   string   `yaml:"image" json:"image"`
-	Command []string `yaml:"command" json:"command"`
+	Image   string   `yaml:"image,omitempty" json:"image,omitempty"`
+	Command []string `yaml:"command,omitempty" json:"command,omitempty"`
+}
+
+// Fixture resolves target.image and target.command from a Compose service.
+type Fixture struct {
+	ComposeFile string `yaml:"compose_file" json:"compose_file"`
+	Service     string `yaml:"service" json:"service"`
 }
 
 type Network struct {
@@ -92,20 +102,22 @@ func (p *Policy) Validate() error {
 	if !namePattern.MatchString(p.Name) {
 		problems = append(problems, "name must match ^[a-z0-9][a-z0-9._-]{0,79}$")
 	}
-	if !namePattern.MatchString(p.Target.Name) {
-		problems = append(problems, "target.name must match ^[a-z0-9][a-z0-9._-]{0,79}$")
-	}
-	if p.Target.Image == "" || len(p.Target.Image) > 512 || strings.IndexFunc(p.Target.Image, func(r rune) bool {
-		return r <= 0x20 || r == 0x7f
-	}) >= 0 {
-		problems = append(problems, "target.image must be 1-512 non-whitespace characters")
-	}
-	if len(p.Target.Command) == 0 || len(p.Target.Command) > 16 {
-		problems = append(problems, "target.command must contain 1-16 arguments")
-	}
-	for i, arg := range p.Target.Command {
-		if strings.TrimSpace(arg) == "" || len(arg) > 256 {
-			problems = append(problems, fmt.Sprintf("target.command[%d] must be 1-256 characters and not blank", i))
+	if p.Fixture == nil {
+		problems = append(problems, targetProblems(p.Target)...)
+	} else {
+		if !namePattern.MatchString(p.Target.Name) {
+			problems = append(problems, "target.name must match ^[a-z0-9][a-z0-9._-]{0,79}$")
+		}
+		if p.Target.Image != "" || len(p.Target.Command) > 0 {
+			problems = append(problems, "target.image and target.command cannot be combined with fixture")
+		}
+		if strings.TrimSpace(p.Fixture.ComposeFile) == "" || len(p.Fixture.ComposeFile) > 512 || strings.IndexFunc(p.Fixture.ComposeFile, func(r rune) bool {
+			return r < 0x20 || r == 0x7f
+		}) >= 0 {
+			problems = append(problems, "fixture.compose_file must be 1-512 characters without control characters")
+		}
+		if !servicePattern.MatchString(p.Fixture.Service) {
+			problems = append(problems, "fixture.service must match ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")
 		}
 	}
 	if p.Network.Mode != "isolated" {
@@ -113,6 +125,35 @@ func (p *Policy) Validate() error {
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("invalid policy: %s", strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+func targetProblems(target Target) []string {
+	var problems []string
+	if !namePattern.MatchString(target.Name) {
+		problems = append(problems, "target.name must match ^[a-z0-9][a-z0-9._-]{0,79}$")
+	}
+	if target.Image == "" || len(target.Image) > 512 || strings.IndexFunc(target.Image, func(r rune) bool {
+		return r <= 0x20 || r == 0x7f
+	}) >= 0 {
+		problems = append(problems, "target.image must be 1-512 non-whitespace characters")
+	}
+	if len(target.Command) == 0 || len(target.Command) > 16 {
+		problems = append(problems, "target.command must contain 1-16 arguments")
+	}
+	for i, arg := range target.Command {
+		if strings.TrimSpace(arg) == "" || len(arg) > 256 {
+			problems = append(problems, fmt.Sprintf("target.command[%d] must be 1-256 characters and not blank", i))
+		}
+	}
+	return problems
+}
+
+// Validate checks target bounds for a resolved Compose fixture target.
+func (t Target) Validate() error {
+	if problems := targetProblems(t); len(problems) > 0 {
+		return fmt.Errorf("invalid target: %s", strings.Join(problems, "; "))
 	}
 	return nil
 }

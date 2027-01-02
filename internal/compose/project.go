@@ -64,6 +64,51 @@ func ProjectName(filePath, environmentName string) (string, error) {
 	return name, nil
 }
 
+type composeService struct {
+	Image   string    `yaml:"image"`
+	Command yaml.Node `yaml:"command"`
+}
+
+// ResolveService reads a Compose service's image and command list for a
+// CageProof fixture. Build-only services, missing commands and string commands
+// are rejected; other Compose settings are ignored because test uses its fixed
+// hardened fixture.
+func ResolveService(filePath, serviceName string) (string, []string, error) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return "", nil, fmt.Errorf("read compose file: %w", err)
+	}
+	var document struct {
+		Services map[string]composeService `yaml:"services"`
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	if err := decoder.Decode(&document); err != nil {
+		if errors.Is(err, io.EOF) {
+			return "", nil, errors.New("compose file is empty")
+		}
+		return "", nil, fmt.Errorf("parse compose file: %w", err)
+	}
+	service, found := document.Services[serviceName]
+	if !found {
+		return "", nil, fmt.Errorf("service %q not found in compose file", serviceName)
+	}
+	image := strings.TrimSpace(service.Image)
+	if image == "" {
+		return "", nil, fmt.Errorf("service %q has no image; build-only services are not supported", serviceName)
+	}
+	if service.Command.Kind != yaml.SequenceNode {
+		return "", nil, fmt.Errorf("service %q command must be a list of strings", serviceName)
+	}
+	var command []string
+	if err := service.Command.Decode(&command); err != nil {
+		return "", nil, fmt.Errorf("service %q command must be a list of strings: %w", serviceName, err)
+	}
+	if len(command) == 0 {
+		return "", nil, fmt.Errorf("service %q command must contain at least one argument", serviceName)
+	}
+	return image, command, nil
+}
+
 // NormalizeProjectName converts a directory name to Docker Compose's lowercase
 // project-name alphabet by dropping unsupported characters.
 func NormalizeProjectName(value string) string {

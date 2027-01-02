@@ -1,0 +1,9 @@
+version: "0.1"
+name: compose-coding-agent
+target:
+  name: agent-sandbox-template
+fixture:
+  compose_file: sandbox.compose.yaml
+  service: agent
+network:
+  mode: isolated
