@@ -28,8 +28,14 @@ go build -o bin/cageproof ./cmd/cageproof
 ```
 
 The race detector needs a C toolchain. Unit tests do not need Docker and run
-on Linux, macOS and Windows. The CLI's authorization gate can be checked
-without Docker:
+on Linux, macOS and Windows. Policy parsing has a fuzz target whose seed corpus
+runs as part of `go test ./...`; run longer fuzzing sessions with:
+
+```sh
+go test -fuzz=FuzzParse -fuzztime=10s ./internal/policy
+```
+
+The CLI's authorization gate can be checked without Docker:
 
 ```sh
 bin/cageproof version

@@ -105,6 +105,34 @@ func TestParseRejectsInvalidPolicies(t *testing.T) {
 	}
 }
 
+func FuzzParse(f *testing.F) {
+	f.Add([]byte(validPolicyYAML))
+	f.Add([]byte(""))
+	f.Add([]byte("version: \"0.1\"\nname: a\ntarget:\n  name: b\n  image: c\n  command: [\"x\"]\nnetwork:\n  mode: isolated\n"))
+	f.Add([]byte("version: \"0.1\"\nname: a\nname: b\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		parsed, err := Parse(data)
+		if err != nil {
+			return
+		}
+		if err := parsed.Validate(); err != nil {
+			t.Fatalf("Parse accepted a policy that Validate rejected: %v", err)
+		}
+		first, err := parsed.Digest()
+		if err != nil || !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(first) {
+			t.Fatalf("Digest() = %q, %v", first, err)
+		}
+		second, err := Parse(data)
+		if err != nil {
+			t.Fatalf("Parse accepted input then rejected it: %v", err)
+		}
+		again, err := second.Digest()
+		if err != nil || again != first {
+			t.Fatalf("Digest() is not deterministic: %q vs %q (%v)", first, again, err)
+		}
+	})
+}
+
 func TestLoadExampleAndValidateAgainstPolicySchema(t *testing.T) {
 	loaded, err := Load("../../examples/policy.example.yaml")
 	if err != nil {
