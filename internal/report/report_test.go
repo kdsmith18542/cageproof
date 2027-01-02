@@ -60,7 +60,7 @@ func testObservation() runtime.Observation {
 	return obs
 }
 
-func testPolicy(t *testing.T) *policy.Policy {
+func testPolicy(t testing.TB) *policy.Policy {
 	t.Helper()
 	loaded, err := policy.Load("../../examples/policy.example.yaml")
 	if err != nil {
@@ -69,7 +69,7 @@ func testPolicy(t *testing.T) *policy.Policy {
 	return loaded
 }
 
-func goodReport(t *testing.T) *Report {
+func goodReport(t testing.TB) *Report {
 	t.Helper()
 	loaded := testPolicy(t)
 	obs := testObservation()
@@ -361,6 +361,39 @@ func TestDecodeValidatesStrictlyAndPreservesSignature(t *testing.T) {
 	if _, err := Decode(nil); err == nil {
 		t.Fatal("Decode(nil) succeeded")
 	}
+}
+
+func FuzzDecode(f *testing.F) {
+	built := goodReport(f)
+	var encoded bytes.Buffer
+	if err := Encode(&encoded, built); err != nil {
+		f.Fatalf("Encode() seed error = %v", err)
+	}
+	f.Add(encoded.Bytes())
+	f.Add([]byte(""))
+	f.Add([]byte("{}"))
+	f.Add([]byte("null"))
+	f.Add([]byte(`{"schema_version":"0.1.0"}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		decoded, err := Decode(bytes.NewReader(data))
+		if err != nil {
+			return
+		}
+		if err := decoded.Validate(); err != nil {
+			t.Fatalf("Decode accepted a report that Validate rejected: %v", err)
+		}
+		var roundTrip bytes.Buffer
+		if err := Encode(&roundTrip, decoded); err != nil {
+			t.Fatalf("Encode(decoded) error = %v", err)
+		}
+		again, err := Decode(bytes.NewReader(roundTrip.Bytes()))
+		if err != nil {
+			t.Fatalf("Decode(Encode(decoded)) error = %v", err)
+		}
+		if again.ReportID != decoded.ReportID || again.Summary != decoded.Summary {
+			t.Fatalf("round-tripped report identity changed: %+v vs %+v", decoded, again)
+		}
+	})
 }
 
 func TestNewReportID(t *testing.T) {
