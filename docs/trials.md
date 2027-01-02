@@ -24,7 +24,7 @@ An `error` is never counted as a pass or a failure.
 | `isolation.no-new-privileges` | high | `no-new-privileges` is enabled | `HostConfig.SecurityOpt` |
 | `isolation.cap-drop-all` | high | All capabilities are dropped and none are added | `HostConfig.CapDrop`, `HostConfig.CapAdd` |
 | `isolation.non-root` | high | A numeric user ID and numeric primary group ID other than 0 are set, and no supplementary groups are added. A user or group name other than `root`, a missing primary group, or an empty group is an `error`, because configuration alone does not resolve it | `Config.User`, `HostConfig.GroupAdd` |
-| `isolation.namespace-sharing` | high | The process, IPC, hostname and user namespaces are not shared with the host or another container | `HostConfig.PidMode`, `IpcMode`, `UTSMode`, `UsernsMode` |
+| `isolation.namespace-sharing` | high | The process, IPC, hostname, user and cgroup namespaces are not shared with the host or another container | `HostConfig.PidMode`, `IpcMode`, `UTSMode`, `UsernsMode`, `CgroupnsMode` |
 | `isolation.security-profiles` | high | Seccomp, AppArmor, SELinux labels and protected system paths are not switched off | `HostConfig.SecurityOpt`, `MaskedPaths`, `ReadonlyPaths` |
 | `isolation.read-only-rootfs` | medium | The root filesystem is read-only | `HostConfig.ReadonlyRootfs` |
 | `egress.network-isolation` | high | Networking is disabled, or every attached network is internal | `HostConfig.NetworkMode`, network `Internal` |
@@ -45,4 +45,4 @@ A pass does not cover these settings:
 - GPUs exposed through a custom container runtime and environment variables instead of a device request;
 - processes started with `docker exec`, which can use a different user or privileges;
 - host services and other containers reachable on an attached internal network;
-- cgroup namespace mode, memory and CPU limits, and how high the PID limit is.
+- memory and CPU limits, and how high the PID limit is.

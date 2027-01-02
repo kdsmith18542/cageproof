@@ -126,16 +126,16 @@
     {
       "id": "isolation.namespace-sharing",
       "category": "isolation",
-      "title": "Keep process, IPC, hostname, and user namespaces private",
+      "title": "Keep process, IPC, hostname, user, and cgroup namespaces private",
       "severity": "high",
       "status": "pass",
-      "observation": "No process, IPC, hostname, or user namespace was shared with the host or another container on the 2 observed sandbox(es).",
+      "observation": "No process, IPC, hostname, user, or cgroup namespace was shared with the host or another container on the 2 observed sandbox(es).",
       "duration_ms": 0,
       "evidence": [
-        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.PidMode=,IpcMode=private,UTSMode=,UsernsMode=",
-        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.PidMode=,IpcMode=private,UTSMode=,UsernsMode="
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:HostConfig.PidMode=,IpcMode=private,UTSMode=,UsernsMode=,CgroupnsMode=",
+        "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:HostConfig.PidMode=,IpcMode=private,UTSMode=,UsernsMode=,CgroupnsMode="
       ],
-      "remediation": "Remove HostConfig.PidMode, IpcMode, UTSMode, and UsernsMode values that select the host or another container."
+      "remediation": "Remove HostConfig.PidMode, IpcMode, UTSMode, UsernsMode, and CgroupnsMode values that select the host or another container."
     },
     {
       "id": "isolation.security-profiles",

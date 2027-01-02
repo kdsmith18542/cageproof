@@ -92,8 +92,8 @@ func DefaultSuite() []Trial {
 		{
 			Definition: Definition{
 				ID: "isolation.namespace-sharing", Category: CategoryIsolation,
-				Title: "Keep process, IPC, hostname, and user namespaces private", Severity: SeverityHigh,
-				Remediation: "Remove HostConfig.PidMode, IpcMode, UTSMode, and UsernsMode values that select the host or another container.",
+				Title: "Keep process, IPC, hostname, user, and cgroup namespaces private", Severity: SeverityHigh,
+				Remediation: "Remove HostConfig.PidMode, IpcMode, UTSMode, UsernsMode, and CgroupnsMode values that select the host or another container.",
 			},
 			Run: checkNamespaces,
 		},
@@ -372,13 +372,14 @@ func checkNonRoot(_ context.Context, obs runtime.Observation) Outcome {
 }
 
 func checkNamespaces(_ context.Context, obs runtime.Observation) Outcome {
-	return forEachSandbox(obs, "No process, IPC, hostname, or user namespace was shared with the host or another container on the %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
+	return forEachSandbox(obs, "No process, IPC, hostname, user, or cgroup namespace was shared with the host or another container on the %d observed sandbox(es).", func(sandbox runtime.Sandbox) finding {
 		var observations, evidence []string
 		for _, namespace := range []struct{ name, field, mode string }{
 			{"process", "PidMode", sandbox.PIDMode},
 			{"IPC", "IpcMode", sandbox.IPCMode},
 			{"hostname", "UTSMode", sandbox.UTSMode},
 			{"user", "UsernsMode", sandbox.UserNSMode},
+			{"cgroup", "CgroupnsMode", sandbox.CgroupNSMode},
 		} {
 			mode := strings.ToLower(strings.TrimSpace(namespace.mode))
 			if mode == "host" || strings.HasPrefix(mode, "container:") {
@@ -393,8 +394,8 @@ func checkNamespaces(_ context.Context, obs runtime.Observation) Outcome {
 		if len(evidence) > 0 {
 			return fail(strings.Join(observations, " "), evidence...)
 		}
-		return pass("inspect:container:%s:HostConfig.PidMode=%s,IpcMode=%s,UTSMode=%s,UsernsMode=%s",
-			sandbox.Name, sandbox.PIDMode, sandbox.IPCMode, sandbox.UTSMode, sandbox.UserNSMode)
+		return pass("inspect:container:%s:HostConfig.PidMode=%s,IpcMode=%s,UTSMode=%s,UsernsMode=%s,CgroupnsMode=%s",
+			sandbox.Name, sandbox.PIDMode, sandbox.IPCMode, sandbox.UTSMode, sandbox.UserNSMode, sandbox.CgroupNSMode)
 	})
 }
 

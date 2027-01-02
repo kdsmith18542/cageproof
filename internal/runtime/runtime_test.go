@@ -147,6 +147,7 @@ func TestComputeConfigurationDigestChangesWithConfiguration(t *testing.T) {
 		"ipc mode":       func(o *Observation) { o.Sandboxes[0].IPCMode = "host" },
 		"uts mode":       func(o *Observation) { o.Sandboxes[0].UTSMode = "host" },
 		"userns mode":    func(o *Observation) { o.Sandboxes[0].UserNSMode = "host" },
+		"cgroupns mode":  func(o *Observation) { o.Sandboxes[0].CgroupNSMode = "host" },
 		"masked paths":   func(o *Observation) { o.Sandboxes[0].MaskedPaths = []string{} },
 		"readonly paths": func(o *Observation) { o.Sandboxes[0].ReadonlyPaths = []string{} },
 		"command":        func(o *Observation) { o.Sandboxes[0].Command = []string{"sleep", "10"} },
