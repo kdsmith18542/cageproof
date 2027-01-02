@@ -104,6 +104,21 @@ func TestComputeConfigurationDigestStableAcrossRunNames(t *testing.T) {
 	if firstDigest != reorderedDigest {
 		t.Fatal("reordering sandboxes changed configuration digest")
 	}
+	groupOrder := baselineTestObservation()
+	groupOrder.Sandboxes[0].GroupAdd = []string{"audio", "video"}
+	reorderedGroups := baselineTestObservation()
+	reorderedGroups.Sandboxes[0].GroupAdd = []string{"video", "audio"}
+	firstGroups, err := ComputeConfigurationDigest(groupOrder)
+	if err != nil {
+		t.Fatalf("ComputeConfigurationDigest(groupOrder) error = %v", err)
+	}
+	secondGroups, err := ComputeConfigurationDigest(reorderedGroups)
+	if err != nil {
+		t.Fatalf("ComputeConfigurationDigest(reorderedGroups) error = %v", err)
+	}
+	if firstGroups != secondGroups {
+		t.Fatal("reordering GroupAdd changed configuration digest")
+	}
 }
 
 func TestComputeConfigurationDigestChangesWithConfiguration(t *testing.T) {
@@ -135,6 +150,7 @@ func TestComputeConfigurationDigestChangesWithConfiguration(t *testing.T) {
 		"masked paths":   func(o *Observation) { o.Sandboxes[0].MaskedPaths = []string{} },
 		"readonly paths": func(o *Observation) { o.Sandboxes[0].ReadonlyPaths = []string{} },
 		"command":        func(o *Observation) { o.Sandboxes[0].Command = []string{"sleep", "10"} },
+		"group add":      func(o *Observation) { o.Sandboxes[0].GroupAdd = []string{"0"} },
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {

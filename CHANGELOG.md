@@ -28,6 +28,7 @@ versioned binary release has been published yet.
 - `isolation.runtime-socket` also fails when a mounted host directory is a standard location for a runtime socket.
 - `isolation.cap-drop-all` also fails in privileged mode.
 - `isolation.non-root` reports an error for user names other than `root`, because a name does not show the user ID.
+- `isolation.non-root` now also requires a numeric primary group ID other than 0 and rejects all `HostConfig.GroupAdd` supplementary groups; a missing or named primary group is an error. Configuration digests cover `HostConfig.GroupAdd`.
 - Markdown summaries show container settings as plain text, so Markdown or HTML in a mount path or other setting is not rendered. Metadata, remediation hints and limitations are escaped the same way.
 - Configuration digests cover device requests, device rules, shared namespaces and protected system paths, so they differ from digests in earlier reports.
 - Inline seccomp profiles are replaced by their digest regardless of the option key's case, so report evidence cannot echo profile contents.

@@ -110,7 +110,7 @@ var DefaultLimitations = []string{
 var ContainerLimitations = []string{
 	"This report is scoped to the named containers, their configuration when they were inspected, the runtime version, and the check definitions. A passing trial means the inspected configuration did not exhibit the tested failure; it is not proof that no escape or side channel exists.",
 	"CageProof read the configuration of existing Docker containers. It did not create or change them and ran nothing inside them. Behavioral egress, credential-canary, shared-channel, persistence, coordination, and resource-abuse trials are not implemented yet.",
-	"The trials do not evaluate custom seccomp, AppArmor, or SELinux profile contents, Docker daemon defaults, supplementary groups, processes started with docker exec, or services reachable on attached internal networks.",
+	"The trials do not evaluate custom seccomp, AppArmor, or SELinux profile contents, Docker daemon defaults, user or group names against the image's account databases, processes started with docker exec, or services reachable on attached internal networks.",
 	"Skipped trials are not counted as passes, and harness errors are never reported as security failures or passes.",
 	"Container names, users, network names, device names, and mount paths can appear in evidence. Environment variables, labels, and commands are not read into the report. CageProof does not collect telemetry or upload reports by default.",
 }
