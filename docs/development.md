@@ -116,7 +116,7 @@ Force pushes and branch deletion are blocked, including for administrators.
 |---|---|
 | `test` | `gofmt`, `go vet`, tests (race on Linux x64/ARM64 and macOS Intel, no race on Windows), CLI build, version output, example policy digest and unauthorized exit code 2 on all four platforms |
 | `docker_live` | On Linux x64 and Linux ARM64: pulls the pinned image, runs `-tags live` adapter tests, runs `inspect` and `test` end to end and writes validated gate artifacts |
-| `action` | On Linux x64 and Linux ARM64: runs the GitHub Action on the tracked badly configured Compose overlay, the fixed sandbox and the example policy, then with missing authorization, a missing container and shell syntax in an input; checks each result, signed report, baseline diff artifact and regression output |
+| `action` | On Linux x64 and Linux ARM64: runs the GitHub Action on the tracked badly configured Compose overlay, the fixed sandbox and the example policy, then with missing authorization, a missing container and shell syntax in an input; checks each result, signed report, baseline diff artifact and regression output for resolved, regressed, missing and invalid baselines |
 | `package` | Cross-compiles `cageproof` for Linux x64/ARM64, macOS x64/ARM64 and Windows x64/ARM64; checks archive contents, runs the packaged Linux binary and writes per-archive `.sha256` plus `SHA256SUMS` |
 | `cross_verify` | Verifies checksums, requires identical live gate cases from Linux x64 and ARM64, runs the packaged binary on all four platforms and checks version, policy digest and authorization refusal |
 | `coverage` | Requires every platform test status, both live gates, all six archives and checksum verification; writes a coverage table to the step summary |

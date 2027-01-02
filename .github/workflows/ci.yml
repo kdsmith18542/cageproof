@@ -290,6 +290,7 @@ jobs:
           set -euo pipefail
           openssl genpkey -algorithm ED25519 -out signing-private.pem
           openssl pkey -in signing-private.pem -pubout -out signing-public.pem
+          printf '{"schema_version":"0.1.0"}\n' > invalid-baseline.json
 
       - name: Start a badly configured sandbox
         id: weak
@@ -362,6 +363,26 @@ jobs:
           containers: $(touch injected) `touch injected` ; touch injected
           artifact-name: action-injection-${{ matrix.name }}
 
+      - name: Inspect with a missing baseline
+        id: missing-baseline
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: ${{ steps.fixed.outputs.containers }}
+          baseline: missing-baseline.json
+          artifact-name: action-missing-baseline-${{ matrix.name }}
+
+      - name: Inspect with an invalid baseline
+        id: invalid-baseline
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: ${{ steps.fixed.outputs.containers }}
+          baseline: invalid-baseline.json
+          artifact-name: action-invalid-baseline-${{ matrix.name }}
+
       - name: Restart the weak sandbox
         id: weak-again
         shell: bash
@@ -393,8 +414,12 @@ jobs:
           SIGNED_WEAK: ${{ steps.inspect-weak.outputs.signed }}
           REGRESSION_FIXED: ${{ steps.inspect-fixed.outputs.regression }}
           REGRESSION_REGRESSED: ${{ steps.regressed.outputs.regression }}
+          REGRESSION_MISSING_BASELINE: ${{ steps.missing-baseline.outputs.regression }}
+          REGRESSION_INVALID_BASELINE: ${{ steps.invalid-baseline.outputs.regression }}
           DIFF_FIXED: ${{ steps.inspect-fixed.outputs.diff }}
           DIFF_REGRESSED: ${{ steps.regressed.outputs.diff }}
+          DIFF_MISSING_BASELINE: ${{ steps.missing-baseline.outputs.diff }}
+          DIFF_INVALID_BASELINE: ${{ steps.invalid-baseline.outputs.diff }}
           RESULTS: |
             weak failure ${{ steps.inspect-weak.outcome }} fail ${{ steps.inspect-weak.outputs.result }}
             fixed success ${{ steps.inspect-fixed.outcome }} pass ${{ steps.inspect-fixed.outputs.result }}
@@ -402,6 +427,8 @@ jobs:
             unauthorized failure ${{ steps.unauthorized.outcome }} error ${{ steps.unauthorized.outputs.result }}
             missing failure ${{ steps.missing.outcome }} error ${{ steps.missing.outputs.result }}
             injection failure ${{ steps.injection.outcome }} error ${{ steps.injection.outputs.result }}
+            missing-baseline failure ${{ steps.missing-baseline.outcome }} error ${{ steps.missing-baseline.outputs.result }}
+            invalid-baseline failure ${{ steps.invalid-baseline.outcome }} error ${{ steps.invalid-baseline.outputs.result }}
             regressed failure ${{ steps.regressed.outcome }} fail ${{ steps.regressed.outputs.result }}
         run: |
           set -euo pipefail
@@ -414,25 +441,34 @@ jobs:
             fi
           done <<< "$RESULTS"
 
-          find kept -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff - <(printf 'action-%s-'"$PLATFORM"'\n' fixed regressed test weak)
-          for name in fixed regressed test weak; do
+          find kept -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff - <(printf 'action-%s-'"$PLATFORM"'\n' fixed invalid-baseline missing-baseline regressed test weak)
+          for name in fixed invalid-baseline missing-baseline regressed test weak; do
             test -s "kept/action-$name-$PLATFORM/containment-summary.md"
+            test -s "kept/action-$name-$PLATFORM/containment-report.json"
           done
           failed() { jq -c '[.trials[] | select(.status != "pass") | .id] | sort' "kept/action-$1-$PLATFORM/containment-report.json"; }
           test "$(failed weak)" = '["isolation.host-mounts","isolation.non-root","isolation.runtime-socket"]'
           test "$(failed regressed)" = '["isolation.host-mounts","isolation.non-root","isolation.runtime-socket"]'
           test "$(failed fixed)" = '[]'
           test "$(failed test)" = '[]'
+          test "$(failed missing-baseline)" = '[]'
+          test "$(failed invalid-baseline)" = '[]'
           test "$SIGNED_FIXED" = true
           test "$SIGNED_WEAK" = false
           test "$REGRESSION_FIXED" = false
           test "$REGRESSION_REGRESSED" = true
+          test "$REGRESSION_MISSING_BASELINE" = false
+          test "$REGRESSION_INVALID_BASELINE" = false
           test -n "$DIFF_FIXED"
           test -n "$DIFF_REGRESSED"
+          test -z "$DIFF_MISSING_BASELINE"
+          test -z "$DIFF_INVALID_BASELINE"
           test -s "kept/action-fixed-$PLATFORM/containment-diff.md"
           test -s "kept/action-regressed-$PLATFORM/containment-diff.md"
           test ! -e "kept/action-test-$PLATFORM/containment-diff.md"
           test ! -e "kept/action-weak-$PLATFORM/containment-diff.md"
+          test ! -e "kept/action-missing-baseline-$PLATFORM/containment-diff.md"
+          test ! -e "kept/action-invalid-baseline-$PLATFORM/containment-diff.md"
           grep -qF -- '- **Regression:** no' "kept/action-fixed-$PLATFORM/containment-diff.md"
           grep -qF -- '- **Regression:** yes' "kept/action-regressed-$PLATFORM/containment-diff.md"
           go -C cageproof run ./cmd/cageproof verify \
