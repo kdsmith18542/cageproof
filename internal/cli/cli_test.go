@@ -402,6 +402,47 @@ func TestTestConfigurationErrorsDoNotCreateProvider(t *testing.T) {
 	}
 }
 
+func TestOutputAndSummaryMustBeDifferentFiles(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	directory := t.TempDir()
+	target := filepath.Join(directory, "report.out")
+	alias := filepath.Join(directory, "nested", "..", "report.out")
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"test same path", []string{"test", "--policy", validPolicy, "--authorized", "--output", target, "--summary", target}},
+		{"test cleaned path", []string{"test", "--policy", validPolicy, "--authorized", "--output", target, "--summary", alias}},
+		{"inspect same path", []string{"inspect", "--authorized", "--output", target, "--summary", target, "web"}},
+		{"inspect cleaned path", []string{"inspect", "--authorized", "--output", target, "--summary", alias, "web"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			providerCalls := 0
+			options := optionsFor(&fakeProvider{obs: baselineObservation()})
+			options.NewProvider = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			options.NewInspector = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			code, stdout, stderr := runCLI(test.args, options)
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, "--output and --summary must be different files") {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want exit 2 and path conflict error", code, stdout, stderr)
+			}
+			if providerCalls != 0 {
+				t.Fatalf("provider factory called %d times for configuration error", providerCalls)
+			}
+			if _, err := os.Stat(target); !os.IsNotExist(err) {
+				t.Fatalf("conflicting output path was created: %v", err)
+			}
+		})
+	}
+}
+
 func TestTestRandomSourceFailureExitsThreeBeforeProvider(t *testing.T) {
 	t.Setenv(authorizationEnv, "")
 	validPolicy := examplePolicyPath(t)
