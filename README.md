@@ -174,6 +174,13 @@ check a policy without running it:
 ./bin/cageproof validate --policy examples/policy.example.yaml
 ```
 
+A policy can instead resolve `target.image` and `target.command` from a Compose
+service with a top-level `fixture` block; see
+[Compose fixtures](docs/fixtures.md) and
+[`examples/policy.compose.example.yaml`](examples/policy.compose.example.yaml).
+`cageproof test` still runs the service image and command in CageProof's fixed
+hardened fixture; Compose service settings are not applied by `test`.
+
 ### Baseline diff
 
 `cageproof diff` compares a baseline report with a newer report. Both inputs
@@ -242,6 +249,7 @@ exit codes and limitations.
 | Page | Contents |
 |---|---|
 | [Checks](docs/trials.md) | The 13 read-only containment checks, their evidence and what they do not cover |
+| [Compose fixtures](docs/fixtures.md) | Resolving a `test` policy target from a Compose service |
 | [GitHub Action](docs/github-action.md) | Setup, inputs, outputs and limits of the Action |
 | [Failure demo](docs/demo.md) | Local weak-sandbox walkthrough, expected failures, fix and diff |
 | [Baseline diff](docs/diff.md) | Comparing reports, regression rules and exit codes |

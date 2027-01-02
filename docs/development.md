@@ -9,7 +9,7 @@
 | `internal/policy` | Strict policy v0.1 parsing and digesting |
 | `internal/runner` | Run orchestration and deterministic report ID generation |
 | `internal/runtime/docker` | Docker adapters for the test fixture and for existing containers, and opt-in `live`-tagged tests |
-| `internal/compose` | Compose project-name resolution for selecting running containers |
+| `internal/compose` | Compose project-name resolution and `test` service image/command resolution |
 | `internal/trials` | The 13 read-only containment checks |
 | `internal/report` | Strict report decoding, report 0.1.0 JSON and Markdown rendering |
 | `internal/diff` | Deterministic baseline vs current report comparison |

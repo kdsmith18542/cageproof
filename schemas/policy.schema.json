@@ -23,10 +23,16 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "name",
-        "image",
-        "command"
+        "name"
       ],
+      "dependentRequired": {
+        "image": [
+          "command"
+        ],
+        "command": [
+          "image"
+        ]
+      },
       "properties": {
         "name": {
           "type": "string",
@@ -51,6 +57,26 @@
         }
       }
     },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compose_file",
+        "service"
+      ],
+      "properties": {
+        "compose_file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\S"
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"
+        }
+      }
+    },
     "network": {
       "type": "object",
       "additionalProperties": false,
@@ -66,5 +92,45 @@
         }
       }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "fixture"
+      ],
+      "properties": {
+        "target": {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "image"
+                ]
+              },
+              {
+                "required": [
+                  "command"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "not": {
+        "required": [
+          "fixture"
+        ]
+      },
+      "properties": {
+        "target": {
+          "required": [
+            "image",
+            "command"
+          ]
+        }
+      }
+    }
+  ]
 }

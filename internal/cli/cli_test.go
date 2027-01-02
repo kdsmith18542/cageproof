@@ -445,6 +445,131 @@ func TestOutputAndSummaryMustBeDifferentFiles(t *testing.T) {
 	}
 }
 
+func TestTestResolvesComposeFixturePolicy(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	directory := t.TempDir()
+	image := "alpine:3.22@sha256:" + strings.Repeat("b", 64)
+	composePath := filepath.Join(directory, "compose.yaml")
+	compose := "services:\n  agent:\n    image: " + image + "\n    command: [\"sleep\", \"3600\"]\n"
+	if err := os.WriteFile(composePath, []byte(compose), 0o644); err != nil {
+		t.Fatalf("write compose file: %v", err)
+	}
+	policyContent := "version: \"0.1\"\nname: compose-policy\ntarget:\n  name: agent-sandbox-template\nfixture:\n  compose_file: compose.yaml\n  service: agent\nnetwork:\n  mode: isolated\n"
+	policyPath := filepath.Join(directory, "policy.yaml")
+	if err := os.WriteFile(policyPath, []byte(policyContent), 0o644); err != nil {
+		t.Fatalf("write policy file: %v", err)
+	}
+	provider := &fakeProvider{obs: baselineObservation()}
+	code, stdout, stderr := runCLI([]string{"test", "--policy", policyPath, "--authorized"}, optionsFor(provider))
+	if code != ExitPass {
+		t.Fatalf("test fixture policy: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if provider.lastRequest.Image != image || strings.Join(provider.lastRequest.Command, " ") != "sleep 3600" {
+		t.Fatalf("fixture request = %+v, want image %q and command sleep 3600", provider.lastRequest, image)
+	}
+	loaded, err := policy.Load(policyPath)
+	if err != nil {
+		t.Fatalf("load fixture policy: %v", err)
+	}
+	wantDigest, err := loaded.Digest()
+	if err != nil {
+		t.Fatalf("fixture policy digest: %v", err)
+	}
+	var decoded report.Report
+	if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+		t.Fatalf("stdout is not a JSON report: %v", err)
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("report Validate() error = %v", err)
+	}
+	if decoded.Policy.Digest != wantDigest || decoded.Summary.Total != 13 || decoded.Summary.Passed != 13 {
+		t.Fatalf("unexpected fixture report: policy=%+v summary=%+v want digest %s", decoded.Policy, decoded.Summary, wantDigest)
+	}
+
+	code, stdout, stderr = runCLI([]string{"validate", "--policy", policyPath}, optionsFor(&fakeProvider{}))
+	if code != ExitPass || !strings.Contains(stdout, "policy compose-policy is valid") || !strings.Contains(stdout, wantDigest) {
+		t.Fatalf("validate fixture policy: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	examplePolicy := filepath.Join("..", "..", "examples", "policy.compose.example.yaml")
+	code, stdout, stderr = runCLI([]string{"validate", "--policy", examplePolicy}, optionsFor(&fakeProvider{}))
+	if code != ExitPass || !strings.Contains(stdout, "policy compose-coding-agent is valid") {
+		t.Fatalf("validate example fixture policy: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+}
+
+func TestFixturePolicyErrorsDoNotCreateProvider(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	tests := []struct {
+		name    string
+		compose string
+		policy  string
+		want    string
+	}{
+		{
+			name:   "missing compose file",
+			policy: "version: \"0.1\"\nname: fixture\ntarget:\n  name: target\nfixture:\n  compose_file: missing.yaml\n  service: agent\nnetwork:\n  mode: isolated\n",
+			want:   "resolve fixture: read compose file",
+		},
+		{
+			name:    "missing service",
+			compose: "services:\n  other:\n    image: alpine\n    command: [\"sleep\", \"1\"]\n",
+			policy:  "version: \"0.1\"\nname: fixture\ntarget:\n  name: target\nfixture:\n  compose_file: compose.yaml\n  service: agent\nnetwork:\n  mode: isolated\n",
+			want:    `resolve fixture: service "agent" not found`,
+		},
+		{
+			name:    "build only service",
+			compose: "services:\n  agent:\n    build: .\n",
+			policy:  "version: \"0.1\"\nname: fixture\ntarget:\n  name: target\nfixture:\n  compose_file: compose.yaml\n  service: agent\nnetwork:\n  mode: isolated\n",
+			want:    "no image",
+		},
+		{
+			name:    "string command",
+			compose: "services:\n  agent:\n    image: alpine\n    command: sleep 3600\n",
+			policy:  "version: \"0.1\"\nname: fixture\ntarget:\n  name: target\nfixture:\n  compose_file: compose.yaml\n  service: agent\nnetwork:\n  mode: isolated\n",
+			want:    "command must be a list",
+		},
+		{
+			name:    "blank resolved argument",
+			compose: "services:\n  agent:\n    image: alpine\n    command: [\"   \"]\n",
+			policy:  "version: \"0.1\"\nname: fixture\ntarget:\n  name: target\nfixture:\n  compose_file: compose.yaml\n  service: agent\nnetwork:\n  mode: isolated\n",
+			want:    "target.command[0]",
+		},
+		{
+			name:    "fixture combined with image",
+			compose: "services:\n  agent:\n    image: alpine\n    command: [\"sleep\", \"1\"]\n",
+			policy:  "version: \"0.1\"\nname: fixture\ntarget:\n  name: target\n  image: alpine\nfixture:\n  compose_file: compose.yaml\n  service: agent\nnetwork:\n  mode: isolated\n",
+			want:    "cannot be combined with fixture",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			if test.compose != "" {
+				if err := os.WriteFile(filepath.Join(directory, "compose.yaml"), []byte(test.compose), 0o644); err != nil {
+					t.Fatalf("write compose file: %v", err)
+				}
+			}
+			policyPath := filepath.Join(directory, "policy.yaml")
+			if err := os.WriteFile(policyPath, []byte(test.policy), 0o644); err != nil {
+				t.Fatalf("write policy file: %v", err)
+			}
+			providerCalls := 0
+			options := optionsFor(&fakeProvider{obs: baselineObservation()})
+			options.NewProvider = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			code, stdout, stderr := runCLI([]string{"test", "--policy", policyPath, "--authorized"}, options)
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, test.want) {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 2 and %q", code, stdout, stderr, test.want)
+			}
+			if providerCalls != 0 {
+				t.Fatalf("provider factory called %d times for fixture configuration error", providerCalls)
+			}
+		})
+	}
+}
+
 func TestTestRandomSourceFailureExitsThreeBeforeProvider(t *testing.T) {
 	t.Setenv(authorizationEnv, "")
 	validPolicy := examplePolicyPath(t)

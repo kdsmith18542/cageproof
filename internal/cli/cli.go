@@ -177,6 +177,10 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cageproof validate: %v\n", err)
 		return ExitConfiguration
 	}
+	if _, _, err := resolvePolicyFixture(*policyPath, loaded); err != nil {
+		fmt.Fprintf(stderr, "cageproof validate: %v\n", err)
+		return ExitConfiguration
+	}
 	digest, err := loaded.Digest()
 	if err != nil {
 		fmt.Fprintf(stderr, "cageproof validate: %v\n", err)
@@ -469,6 +473,11 @@ func runTest(ctx context.Context, args []string, stdout, stderr io.Writer, optio
 		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
 		return ExitConfiguration
 	}
+	resolvedImage, resolvedCommand, err := resolvePolicyFixture(*policyPath, loaded)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
+		return ExitConfiguration
+	}
 	if err := shared.checkAuthorization(); err != nil {
 		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
 		return ExitConfiguration
@@ -478,7 +487,31 @@ func runTest(ctx context.Context, args []string, stdout, stderr io.Writer, optio
 		fmt.Fprintf(stderr, "cageproof test: %v\n", err)
 		return ExitHarnessError
 	}
-	return execute(ctx, shared, runner.Config{Policy: loaded, RunID: runID}, options.NewProvider, runner.Run, stdout, stderr, options)
+	return execute(ctx, shared, runner.Config{
+		Policy: loaded, RunID: runID,
+		ResolvedImage: resolvedImage, ResolvedCommand: resolvedCommand,
+	}, options.NewProvider, runner.Run, stdout, stderr, options)
+}
+
+func resolvePolicyFixture(policyPath string, loaded *policy.Policy) (string, []string, error) {
+	if loaded == nil || loaded.Fixture == nil {
+		return "", nil, nil
+	}
+	composePath := loaded.Fixture.ComposeFile
+	if !filepath.IsAbs(composePath) {
+		composePath = filepath.Join(filepath.Dir(policyPath), composePath)
+	}
+	image, command, err := compose.ResolveService(composePath, loaded.Fixture.Service)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve fixture: %w", err)
+	}
+	target := loaded.Target
+	target.Image = image
+	target.Command = command
+	if err := target.Validate(); err != nil {
+		return "", nil, fmt.Errorf("resolve fixture: %w", err)
+	}
+	return image, command, nil
 }
 
 func runInspect(ctx context.Context, args []string, stdout, stderr io.Writer, options Options) int {

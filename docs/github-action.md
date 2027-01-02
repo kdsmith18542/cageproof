@@ -90,7 +90,9 @@ required check pending when a path filter skips its workflow.
 
 `test` checks an image under CageProof's own container settings, as described
 in the [README](../README.md#test-an-image). Build or pull the image in an
-earlier step, because CageProof does not pull images.
+earlier step, because CageProof does not pull images. A policy can also
+resolve its image and command from a Compose service with a `fixture` block;
+see [Compose fixtures](fixtures.md).
 
 ```yaml
       - run: docker build --tag my-agent-sandbox:latest sandbox

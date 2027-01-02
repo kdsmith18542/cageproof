@@ -74,6 +74,37 @@ func TestProjectNameRejectsInvalidInputs(t *testing.T) {
 	}
 }
 
+func TestResolveService(t *testing.T) {
+	directory := t.TempDir()
+	file := filepath.Join(directory, "compose.yaml")
+	writeComposeFile(t, file, "services:\n  agent:\n    image: alpine:3.22\n    command: [\"sleep\", \"3600\"]\n  buildonly:\n    build: .\n  nocommand:\n    image: alpine:3.22\n  stringcommand:\n    image: alpine:3.22\n    command: sleep 3600\n  emptycommand:\n    image: alpine:3.22\n    command: []\n")
+	image, command, err := ResolveService(file, "agent")
+	if err != nil || image != "alpine:3.22" || len(command) != 2 || command[0] != "sleep" || command[1] != "3600" {
+		t.Fatalf("ResolveService(agent) = (%q, %v, %v)", image, command, err)
+	}
+	malformed := filepath.Join(directory, "malformed.yaml")
+	writeComposeFile(t, malformed, "services: [\n")
+	for name, test := range map[string]struct {
+		path    string
+		service string
+		want    string
+	}{
+		"missing service": {file, "missing", `service "missing" not found`},
+		"build only":      {file, "buildonly", "no image"},
+		"missing command": {file, "nocommand", "command must be a list"},
+		"string command":  {file, "stringcommand", "command must be a list"},
+		"empty command":   {file, "emptycommand", "at least one argument"},
+		"malformed file":  {malformed, "agent", "parse compose file"},
+		"missing file":    {filepath.Join(directory, "gone.yaml"), "agent", "read compose file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := ResolveService(test.path, test.service); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("ResolveService() error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestValidProjectNameAndNormalize(t *testing.T) {
 	for _, valid := range []string{"a", "0", "sandbox", "my-project_1"} {
 		if !ValidProjectName(valid) {
