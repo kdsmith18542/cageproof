@@ -27,19 +27,25 @@ prepare() {
 
   case $command in
     inspect)
-      if [ -n "${CAGEPROOF_INPUT_COMPOSE_FILE:-}" ]; then
-        [ -z "$CAGEPROOF_INPUT_CONTAINERS" ] ||
-          stop "Use either the containers input or the compose-file input, not both."
-      else
-        [[ $CAGEPROOF_INPUT_CONTAINERS =~ [^[:space:]] ]] ||
-          stop "The containers input is empty. Name at least one running container or set compose-file."
-      fi
+      local has_containers=false has_compose_file=false has_compose_project=false
+      if [[ $CAGEPROOF_INPUT_CONTAINERS =~ [^[:space:]] ]]; then has_containers=true; fi
+      if [ -n "${CAGEPROOF_INPUT_COMPOSE_FILE:-}" ]; then has_compose_file=true; fi
+      if [ -n "${CAGEPROOF_INPUT_COMPOSE_PROJECT:-}" ]; then has_compose_project=true; fi
+      local selectors=0
+      if [ "$has_containers" = true ]; then selectors=$((selectors + 1)); fi
+      if [ "$has_compose_file" = true ]; then selectors=$((selectors + 1)); fi
+      if [ "$has_compose_project" = true ]; then selectors=$((selectors + 1)); fi
+      [ "$selectors" -le 1 ] ||
+        stop "Use only one of containers, compose-file or compose-project for inspect."
+      [ "$selectors" -eq 1 ] ||
+        stop "Name at least one running container or set compose-file or compose-project."
       [ -z "$CAGEPROOF_INPUT_POLICY" ] || stop "The policy input applies only to the test command."
       ;;
     test)
       [ -n "$CAGEPROOF_INPUT_POLICY" ] || stop "The test command needs the policy input."
       [ -z "$CAGEPROOF_INPUT_CONTAINERS" ] || stop "The containers input applies only to the inspect command."
       [ -z "${CAGEPROOF_INPUT_COMPOSE_FILE:-}" ] || stop "The compose-file input applies only to the inspect command."
+      [ -z "${CAGEPROOF_INPUT_COMPOSE_PROJECT:-}" ] || stop "The compose-project input applies only to the inspect command."
       ;;
     *) stop "The command input must be inspect or test." ;;
   esac
@@ -71,6 +77,8 @@ check() {
   if [ "$command" = inspect ]; then
     if [ -n "${CAGEPROOF_INPUT_COMPOSE_FILE:-}" ]; then
       args+=("--name=$CAGEPROOF_INPUT_NAME" "--compose-file=$CAGEPROOF_INPUT_COMPOSE_FILE")
+    elif [ -n "${CAGEPROOF_INPUT_COMPOSE_PROJECT:-}" ]; then
+      args+=("--name=$CAGEPROOF_INPUT_NAME" "--compose-project=$CAGEPROOF_INPUT_COMPOSE_PROJECT")
     else
       local containers
       read -r -d '' -a containers <<< "$CAGEPROOF_INPUT_CONTAINERS" || true

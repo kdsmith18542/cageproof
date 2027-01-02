@@ -140,7 +140,8 @@ an earlier step started:
 
 See [GitHub Action](docs/github-action.md) for a complete workflow, the inputs
 and how to pin a commit. The Action also supports optional `signing-key` and
-`baseline` inputs for report signing and baseline-diff regressions.
+`baseline` inputs for report signing and baseline-diff regressions, and
+`compose-file`/`compose-project` selectors for `inspect`.
 
 ### Authorization
 

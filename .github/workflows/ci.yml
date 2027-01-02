@@ -343,6 +343,14 @@ jobs:
           baseline: ${{ steps.inspect-weak.outputs.report }}
           artifact-name: action-fixed-${{ matrix.name }}
 
+      - name: Inspect the fixed sandbox by Compose project
+        id: inspect-project
+        uses: ./cageproof
+        with:
+          authorized: true
+          compose-project: sandbox
+          artifact-name: action-project-${{ matrix.name }}
+
       - name: Test the example policy
         id: test
         uses: ./cageproof
@@ -397,6 +405,26 @@ jobs:
           authorized: true
           compose-file: missing-compose.yaml
           artifact-name: action-compose-missing-${{ matrix.name }}
+
+      - name: Inspect with conflicting compose-project and containers
+        id: compose-project-conflict
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: ${{ steps.fixed.outputs.containers }}
+          compose-project: sandbox
+          artifact-name: action-compose-project-conflict-${{ matrix.name }}
+
+      - name: Inspect with conflicting compose-file and compose-project
+        id: compose-selectors-conflict
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          compose-file: cageproof/examples/sandbox.compose.yaml
+          compose-project: sandbox
+          artifact-name: action-compose-selectors-conflict-${{ matrix.name }}
 
       - name: Inspect with a missing baseline
         id: missing-baseline
@@ -459,11 +487,14 @@ jobs:
             weak failure ${{ steps.inspect-weak.outcome }} fail ${{ steps.inspect-weak.outputs.result }}
             fixed success ${{ steps.inspect-fixed.outcome }} pass ${{ steps.inspect-fixed.outputs.result }}
             test success ${{ steps.test.outcome }} pass ${{ steps.test.outputs.result }}
+            project success ${{ steps.inspect-project.outcome }} pass ${{ steps.inspect-project.outputs.result }}
             unauthorized failure ${{ steps.unauthorized.outcome }} error ${{ steps.unauthorized.outputs.result }}
             missing failure ${{ steps.missing.outcome }} error ${{ steps.missing.outputs.result }}
             injection failure ${{ steps.injection.outcome }} error ${{ steps.injection.outputs.result }}
             compose-conflict failure ${{ steps.compose-conflict.outcome }} error ${{ steps.compose-conflict.outputs.result }}
             compose-missing failure ${{ steps.compose-missing.outcome }} error ${{ steps.compose-missing.outputs.result }}
+            compose-project-conflict failure ${{ steps.compose-project-conflict.outcome }} error ${{ steps.compose-project-conflict.outputs.result }}
+            compose-selectors-conflict failure ${{ steps.compose-selectors-conflict.outcome }} error ${{ steps.compose-selectors-conflict.outputs.result }}
             missing-baseline failure ${{ steps.missing-baseline.outcome }} error ${{ steps.missing-baseline.outputs.result }}
             invalid-baseline failure ${{ steps.invalid-baseline.outcome }} error ${{ steps.invalid-baseline.outputs.result }}
             regressed failure ${{ steps.regressed.outcome }} fail ${{ steps.regressed.outputs.result }}
@@ -478,8 +509,8 @@ jobs:
             fi
           done <<< "$RESULTS"
 
-          find kept -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff - <(printf 'action-%s-'"$PLATFORM"'\n' fixed invalid-baseline missing-baseline regressed test weak)
-          for name in fixed invalid-baseline missing-baseline regressed test weak; do
+          find kept -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff - <(printf 'action-%s-'"$PLATFORM"'\n' fixed invalid-baseline missing-baseline project regressed test weak)
+          for name in fixed invalid-baseline missing-baseline project regressed test weak; do
             test -s "kept/action-$name-$PLATFORM/containment-summary.md"
             test -s "kept/action-$name-$PLATFORM/containment-report.json"
           done
@@ -487,6 +518,7 @@ jobs:
           test "$(failed weak)" = '["isolation.host-mounts","isolation.non-root","isolation.runtime-socket"]'
           test "$(failed regressed)" = '["isolation.host-mounts","isolation.non-root","isolation.runtime-socket"]'
           test "$(failed fixed)" = '[]'
+          test "$(failed project)" = '[]'
           test "$(failed test)" = '[]'
           test "$(failed missing-baseline)" = '[]'
           test "$(failed invalid-baseline)" = '[]'
