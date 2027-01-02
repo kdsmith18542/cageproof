@@ -56,6 +56,11 @@ check() {
     stop "CageProof could not be built. See the job log." 3
 
   local args=("$command" --authorized "--timeout=$CAGEPROOF_INPUT_TIMEOUT" "--output=$report" "--summary=$summary")
+  local signed=false
+  if [ -n "${CAGEPROOF_INPUT_SIGNING_KEY:-}" ]; then
+    args+=("--signing-key=$CAGEPROOF_INPUT_SIGNING_KEY")
+    signed=true
+  fi
   if [ "$command" = inspect ]; then
     local containers
     read -r -d '' -a containers <<< "$CAGEPROOF_INPUT_CONTAINERS" || true
@@ -91,6 +96,7 @@ check() {
     echo "result=$result"
     echo "report=$report"
     echo "summary=$summary"
+    echo "signed=$signed"
   } >> "$GITHUB_OUTPUT"
   {
     echo "## CageProof: $result"

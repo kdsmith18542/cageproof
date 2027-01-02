@@ -99,6 +99,7 @@ The Action builds CageProof from the commit you choose.
 | `name` | `existing-containers` | Target name in an `inspect` report |
 | `policy` | none | Path to the policy file, relative to the workspace. Required for `test` |
 | `timeout` | `2m` | Time limit for the checks |
+| `signing-key` | none | Optional path on the runner to an Ed25519 PKCS#8 private key PEM used to sign the report |
 | `artifact-name` | `cageproof-report` | Name of the report artifact. Use a different name for each use of the Action in a workflow run, including matrix jobs |
 
 ## Results
@@ -117,6 +118,7 @@ The job also fails if the report cannot be stored as an artifact.
 | `result` | `pass`, `fail` or `error` |
 | `report` | Path to the JSON report, or empty |
 | `summary` | Path to the Markdown summary, or empty |
+| `signed` | `true` when `signing-key` was supplied and the report was signed, otherwise `false` |
 | `artifact-url` | URL of the report artifact, or empty |
 
 To read the outputs after a failure, give the step an `id` and use
@@ -124,7 +126,8 @@ To read the outputs after a failure, give the step an `id` and use
 
 ## Security
 
-- **Forks:** the Action needs no secrets and no token permissions, so it works on pull requests from forks. Use the `pull_request` event. Do not use `pull_request_target` to start a sandbox from a pull request, because that runs the contributor's files with access to your secrets.
+- **Forks:** without `signing-key`, the Action needs no secrets and no token permissions, so it works on pull requests from forks. Use the `pull_request` event. Do not use `pull_request_target` to start a sandbox from a pull request, because that runs the contributor's files with access to your secrets. Do not make signing keys available to workflows triggered by untrusted fork code; sign in a trusted workflow or after the pull request is merged.
+- **Signing keys:** the Action passes the `signing-key` path to CageProof as data and never reads or prints the key itself. Store the key as a repository/environment secret file on the runner, restrict who can read it, and verify the report with the matching public key. See [Report signing](signing.md).
 - **Self-hosted runners:** starting a sandbox from a pull request runs the contributor's code on the runner. Use GitHub-hosted runners for public repositories.
 - **Report visibility:** anyone who can read the repository can read the run summary and download the artifact. Reports can include container names, users, network names, devices and mount paths, but not environment variables, labels or commands.
 - **Pinned dependencies:** the Action uses `actions/setup-go` and `actions/upload-artifact`, each pinned to a full commit SHA.

@@ -284,6 +284,13 @@ jobs:
           path: cageproof
           persist-credentials: false
 
+      - name: Create a signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          openssl genpkey -algorithm ED25519 -out signing-private.pem
+          openssl pkey -in signing-private.pem -pubout -out signing-public.pem
+
       - name: Start a badly configured sandbox
         id: weak
         shell: bash
@@ -322,6 +329,7 @@ jobs:
         with:
           authorized: true
           containers: ${{ steps.fixed.outputs.containers }}
+          signing-key: signing-private.pem
           artifact-name: action-fixed-${{ matrix.name }}
 
       - name: Test the example policy
@@ -369,6 +377,8 @@ jobs:
         shell: bash
         env:
           PLATFORM: ${{ matrix.name }}
+          SIGNED_FIXED: ${{ steps.inspect-fixed.outputs.signed }}
+          SIGNED_WEAK: ${{ steps.inspect-weak.outputs.signed }}
           RESULTS: |
             weak failure ${{ steps.inspect-weak.outcome }} fail ${{ steps.inspect-weak.outputs.result }}
             fixed success ${{ steps.inspect-fixed.outcome }} pass ${{ steps.inspect-fixed.outputs.result }}
@@ -395,6 +405,11 @@ jobs:
           test "$(failed weak)" = '["isolation.host-mounts","isolation.non-root","isolation.runtime-socket"]'
           test "$(failed fixed)" = '[]'
           test "$(failed test)" = '[]'
+          test "$SIGNED_FIXED" = true
+          test "$SIGNED_WEAK" = false
+          go -C cageproof run ./cmd/cageproof verify \
+            --report "$PWD/kept/action-fixed-$PLATFORM/containment-report.json" \
+            --public-key "$PWD/signing-public.pem"
           test ! -e injected
 
       - name: Remove the sandbox
