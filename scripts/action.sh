@@ -45,10 +45,11 @@ prepare() {
 }
 
 check() {
-  local work report summary
+  local work report summary diff_path
   work=$(mktemp -d "$RUNNER_TEMP/cageproof.XXXXXXXX")
   report=$work/containment-report.json
   summary=$work/containment-summary.md
+  diff_path=$work/containment-diff.md
 
   # The caller's Go settings do not apply to this build.
   env GOFLAGS= GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 \
@@ -86,22 +87,67 @@ check() {
     [ "$code" -ne 0 ] || code=3
     stop "CageProof did not complete and wrote no report. See the job log." "$code"
   fi
-  local result message
-  case $code in
-    0) result=pass message="No check failed." ;;
-    1) result=fail message="At least one check failed. The run summary and the report name the containers and settings." ;;
-    *) result=error message="At least one check could not be completed, so this is not a pass." ;;
-  esac
+  local baseline=${CAGEPROOF_INPUT_BASELINE:-}
+  local regression=false diff_failed=false diff_output="" diff_code=0
+  if [ -n "$baseline" ]; then
+    local diff_token
+    diff_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    echo "::stop-commands::$diff_token"
+    "$work/cageproof" diff --baseline "$baseline" --current "$report" --output "$diff_path" 2>&1 || diff_code=$?
+    echo
+    echo "::$diff_token::"
+    case $diff_code in
+      0) ;;
+      1) regression=true ;;
+      *) diff_failed=true ;;
+    esac
+    if [ -s "$diff_path" ]; then
+      diff_output=$diff_path
+    fi
+  fi
+  local result message final_code=$code
+  if [ "$diff_failed" = true ]; then
+    result=error
+    message="The baseline diff could not be completed, so this is not a pass."
+    final_code=2
+  else
+    case $code in
+      0)
+        if [ "$regression" = true ]; then
+          result=fail
+          message="The checks passed, but the baseline diff found a regression."
+          final_code=1
+        else
+          result=pass
+          message="No check failed."
+        fi
+        ;;
+      1)
+        result=fail
+        message="At least one check failed. The run summary and the report name the containers and settings."
+        ;;
+      *)
+        result=error
+        message="At least one check could not be completed, so this is not a pass."
+        ;;
+    esac
+  fi
   {
     echo "result=$result"
     echo "report=$report"
     echo "summary=$summary"
+    echo "diff=$diff_output"
+    echo "regression=$regression"
     echo "signed=$signed"
   } >> "$GITHUB_OUTPUT"
   {
     echo "## CageProof: $result"
     echo
     echo "$message"
+    if [ -n "$diff_output" ]; then
+      echo
+      echo "Baseline diff: kept as \`containment-diff.md\` in the report artifact."
+    fi
     echo
     # GitHub drops a step summary larger than 1 MiB.
     if [ "$(wc -c < "$summary")" -le 1000000 ]; then
@@ -110,8 +156,8 @@ check() {
       echo "The summary is too long to show here. It is in the report artifact."
     fi
   } >> "$GITHUB_STEP_SUMMARY"
-  [ "$code" -eq 0 ] || echo "::error title=CageProof::$message"
-  exit "$code"
+  [ "$final_code" -eq 0 ] || echo "::error title=CageProof::$message"
+  exit "$final_code"
 }
 
 case ${1:-} in

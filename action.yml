@@ -27,13 +27,16 @@ inputs:
   signing-key:
     description: Optional path to an Ed25519 PKCS#8 private key PEM on the runner used to sign the report.
     default: ""
+  baseline:
+    description: Optional path on the runner to a baseline report JSON. Compares the current report with cageproof diff and keeps the diff in the artifact.
+    default: ""
   artifact-name:
     description: Name of the report artifact. It must be unique within a workflow run.
     default: cageproof-report
 
 outputs:
   result:
-    description: '"pass", "fail" when a check failed, or "error" when the checks could not be completed.'
+    description: '"pass", "fail" when a check failed or a baseline diff found a regression, or "error" when the checks or baseline diff could not be completed.'
     value: ${{ steps.check.outputs.result || 'error' }}
   report:
     description: Path to the JSON report. Empty when no report was written.
@@ -41,6 +44,12 @@ outputs:
   summary:
     description: Path to the Markdown summary. Empty when no report was written.
     value: ${{ steps.check.outputs.summary }}
+  diff:
+    description: Path to the Markdown baseline diff. Empty when baseline was not supplied or no diff was written.
+    value: ${{ steps.check.outputs.diff }}
+  regression:
+    description: '"true" when the baseline diff found a regression, otherwise "false".'
+    value: ${{ steps.check.outputs.regression || 'false' }}
   signed:
     description: '"true" when a signing-key was supplied and the report was signed, otherwise "false".'
     value: ${{ steps.check.outputs.signed || 'false' }}
@@ -81,6 +90,7 @@ runs:
         CAGEPROOF_INPUT_POLICY: ${{ inputs.policy }}
         CAGEPROOF_INPUT_TIMEOUT: ${{ inputs.timeout }}
         CAGEPROOF_INPUT_SIGNING_KEY: ${{ inputs.signing-key }}
+        CAGEPROOF_INPUT_BASELINE: ${{ inputs.baseline }}
 
     - name: Keep the report
       id: upload
@@ -91,4 +101,5 @@ runs:
         path: |
           ${{ steps.check.outputs.report }}
           ${{ steps.check.outputs.summary }}
+          ${{ steps.check.outputs.diff }}
         if-no-files-found: error

@@ -41,6 +41,13 @@ baseline that is missing from the current report. Changed policy or
 configuration digests, added trials, resolved trials and new skipped trials
 are reported but do not by themselves count as regressions.
 
+## GitHub Action
+
+The [GitHub Action](github-action.md#compare-with-a-baseline) accepts a
+`baseline` input with the path to a baseline report on the runner. It runs the
+same diff, keeps `containment-diff.md` in the report artifact, sets the
+`regression` output, and fails the job on a regression.
+
 ## Limitations
 
 The diff compares report metadata and trial statuses only. It does not compare

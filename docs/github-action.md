@@ -2,7 +2,9 @@
 
 The CageProof Action runs `cageproof inspect` or `cageproof test` in a
 workflow. The job fails when a check fails or cannot be completed. The report
-is added to the run summary and kept as an artifact in both cases.
+is added to the run summary and kept as an artifact in both cases. An optional
+`baseline` input compares the new report against an earlier report and fails
+the job when the diff finds a regression.
 
 It needs a Linux runner with Docker, such as `ubuntu-latest`.
 
@@ -78,6 +80,29 @@ earlier step, because CageProof does not pull images.
           policy: sandbox/cageproof.yaml
 ```
 
+## Compare with a baseline
+
+Set `baseline` to a schema-valid baseline report JSON on the runner. The Action
+runs `cageproof diff` against the new report, keeps `containment-diff.md` in
+the report artifact, and exposes the comparison through the `diff` and
+`regression` outputs.
+
+```yaml
+      - uses: kdsmith18542/cageproof@COMMIT_SHA
+        with:
+          authorized: true
+          containers: ${{ steps.sandbox.outputs.containers }}
+          baseline: reports/baseline.json
+```
+
+A new failure, a new error or a baseline trial missing from the current report
+is a regression: the Action fails even if all current checks passed, and sets
+`regression` to `true`. Resolved failures, added trials, skipped trials,
+changed policy/configuration digests and runtime changes are shown in the diff
+but do not by themselves fail the job. If the baseline is missing or invalid,
+the result is `error` and the job fails; the current report is still kept, but
+no diff file is written.
+
 ## Choose a commit
 
 CageProof has no release or version tag yet, so refer to the Action by the full
@@ -100,15 +125,16 @@ The Action builds CageProof from the commit you choose.
 | `policy` | none | Path to the policy file, relative to the workspace. Required for `test` |
 | `timeout` | `2m` | Time limit for the checks |
 | `signing-key` | none | Optional path on the runner to an Ed25519 PKCS#8 private key PEM used to sign the report |
+| `baseline` | none | Optional path on the runner to a baseline report JSON. Runs `cageproof diff` and fails on a regression |
 | `artifact-name` | `cageproof-report` | Name of the report artifact. Use a different name for each use of the Action in a workflow run, including matrix jobs |
 
 ## Results
 
 | Situation | Job | `result` | Report kept |
 |---|---|---|---|
-| No check failed | Passes | `pass` | Yes |
-| At least one check failed | Fails | `fail` | Yes |
-| A check could not be completed | Fails | `error` | Yes |
+| No check failed and baseline had no regression | Passes | `pass` | Yes |
+| At least one check failed, or checks passed but the baseline diff found a regression | Fails | `fail` | Yes |
+| A check could not be completed, or the baseline diff could not be completed | Fails | `error` | Yes when the checks wrote a report |
 | Invalid input, missing authorization, missing or stopped container, or no Docker | Fails | `error` | No report is written |
 
 The job also fails if the report cannot be stored as an artifact.
@@ -118,8 +144,13 @@ The job also fails if the report cannot be stored as an artifact.
 | `result` | `pass`, `fail` or `error` |
 | `report` | Path to the JSON report, or empty |
 | `summary` | Path to the Markdown summary, or empty |
+| `diff` | Path to the Markdown baseline diff, or empty when `baseline` was not supplied or no diff was written |
+| `regression` | `true` when the baseline diff found a regression, otherwise `false` |
 | `signed` | `true` when `signing-key` was supplied and the report was signed, otherwise `false` |
 | `artifact-url` | URL of the report artifact, or empty |
+
+When `baseline` is supplied and the diff completes, the artifact contains
+`containment-report.json`, `containment-summary.md` and `containment-diff.md`.
 
 To read the outputs after a failure, give the step an `id` and use
 `if: ${{ !cancelled() }}` on the later step.
@@ -135,6 +166,7 @@ To read the outputs after a failure, give the step an `id` and use
 ## Limits
 
 - The Action checks only the containers you name. A pull request can also change the workflow or what it starts, so review changes to those files.
+- A baseline report must be on the runner before the Action runs. It is compared by trial status and metadata only; see [Baseline diff](diff.md).
 - It checks the sandbox that the workflow starts. Settings that differ in production are not covered.
 - The Action installs the Go version CageProof needs, and that version stays on the `PATH` for later steps in the job. If the job builds Go code, set up Go again afterwards or use a separate job.
 - GitHub Enterprise Server is not supported.
