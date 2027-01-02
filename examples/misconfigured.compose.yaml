@@ -1,0 +1,9 @@
+# A deliberately weak overlay for the failure demo. Never deploy this.
+# Use with the passing example:
+#   docker compose -f examples/sandbox.compose.yaml \
+#     -f examples/misconfigured.compose.yaml up --detach --wait
+services:
+  agent:
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
