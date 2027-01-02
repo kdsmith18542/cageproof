@@ -140,6 +140,23 @@ check a policy without running it:
 ./bin/cageproof validate --policy examples/policy.example.yaml
 ```
 
+### Baseline diff
+
+`cageproof diff` compares a baseline report with a newer report. Both inputs
+must be schema-valid report JSON, and the output is deterministic Markdown:
+
+```sh
+./bin/cageproof diff \
+  --baseline reports/baseline.json \
+  --current reports/current.json \
+  --output reports/diff.md
+```
+
+It shows policy, configuration and runtime changes, new and resolved failures
+and errors, per-trial status changes, added trials, missing baseline trials and
+skipped trials. New failures, new errors or missing baseline trials are
+regressions and exit with code 1. See [Baseline diff](docs/diff.md).
+
 ## Commands
 
 | Command | Purpose |
@@ -147,6 +164,7 @@ check a policy without running it:
 | `cageproof test` | Prepare isolated containers, run the containment suite and write a report |
 | `cageproof inspect` | Run the containment suite on containers that are already running and write a report |
 | `cageproof validate` | Strictly validate a policy YAML file and print its SHA-256 digest |
+| `cageproof diff` | Compare two reports and show regressions, resolutions and status changes |
 | `cageproof version` | Print the build version |
 | `cageproof help` | Print usage |
 
@@ -154,9 +172,9 @@ check a policy without running it:
 
 | Code | Meaning |
 |---:|---|
-| 0 | No check failed or errored |
-| 1 | At least one check failed |
-| 2 | Invalid command, flags or policy, missing authorization, or output could not be written |
+| 0 | No check failed or errored, or a baseline diff found no regression |
+| 1 | At least one check failed, or a baseline diff found a regression |
+| 2 | Invalid command, flags, policy or report input, missing authorization, or output could not be written |
 | 3 | Docker, cleanup or check error; takes precedence over 1 |
 
 ## Documentation
@@ -165,6 +183,7 @@ check a policy without running it:
 |---|---|
 | [Checks](docs/trials.md) | The 12 read-only containment checks, their evidence and what they do not cover |
 | [GitHub Action](docs/github-action.md) | Setup, inputs, outputs and limits of the Action |
+| [Baseline diff](docs/diff.md) | Comparing reports, regression rules and exit codes |
 | [Security design](docs/security.md) | Container settings, behavior and trust assumptions |
 | [Development](docs/development.md) | Layout, tests, live Docker gate, CI jobs, packages and releases |
 | [Security policy](SECURITY.md) | Reporting vulnerabilities, scope and expectations |

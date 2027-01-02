@@ -14,6 +14,7 @@ import (
 	"github.com/kdsmith18542/cageproof/internal/policy"
 	"github.com/kdsmith18542/cageproof/internal/report"
 	"github.com/kdsmith18542/cageproof/internal/runtime"
+	"github.com/kdsmith18542/cageproof/internal/trials"
 )
 
 var cliFixedTime = time.Date(2026, 12, 16, 6, 30, 0, 0, time.UTC)
@@ -558,5 +559,144 @@ func TestInspectConfigurationErrorsDoNotContactDocker(t *testing.T) {
 				t.Fatalf("inspector created %d times for a configuration error", calls)
 			}
 		})
+	}
+}
+
+func cliDiffResult(id string, status trials.Status) trials.Result {
+	return trials.Result{
+		ID: id, Category: trials.CategoryIsolation, Title: "Trial " + id,
+		Severity: trials.SeverityHigh, Status: status, Observation: "observation",
+		DurationMS: 1, Evidence: []string{"evidence"},
+	}
+}
+
+func cliDiffReport(reportID string, results ...trials.Result) *report.Report {
+	summary := report.Summary{Total: len(results), HighestSeverityFailed: "none"}
+	for _, result := range results {
+		switch result.Status {
+		case trials.StatusPass:
+			summary.Passed++
+		case trials.StatusFail:
+			summary.Failed++
+			summary.HighestSeverityFailed = string(result.Severity)
+		case trials.StatusError:
+			summary.Errors++
+		case trials.StatusSkip:
+			summary.Skipped++
+		}
+	}
+	return &report.Report{
+		SchemaVersion: report.SchemaVersion,
+		ReportID:      reportID,
+		GeneratedAt:   "2026-12-16T06:30:00Z",
+		Generator:     report.Generator{Name: report.GeneratorName, Version: "0.1.0-test"},
+		Target: report.Target{
+			Name: "target", Runtime: "docker", RuntimeVersion: "28.5.2",
+			ConfigurationDigest: strings.Repeat("a", 64),
+		},
+		Policy:      report.PolicyRef{Name: "policy", Digest: strings.Repeat("b", 64)},
+		Summary:     summary,
+		Trials:      results,
+		Limitations: []string{"scoped evidence"},
+	}
+}
+
+func writeReportFile(t *testing.T, built *report.Report) string {
+	t.Helper()
+	var encoded bytes.Buffer
+	if err := report.Encode(&encoded, built); err != nil {
+		t.Fatalf("Encode() error = %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(path, encoded.Bytes(), 0o644); err != nil {
+		t.Fatalf("write report: %v", err)
+	}
+	return path
+}
+
+func TestDiffCommandReportsRegressionsAndResolves(t *testing.T) {
+	baseline := cliDiffReport(strings.Repeat("1", 64),
+		cliDiffResult("trial.failpass", trials.StatusFail),
+		cliDiffResult("trial.passfail", trials.StatusPass),
+	)
+	baselinePath := writeReportFile(t, baseline)
+
+	regressed := cliDiffReport(strings.Repeat("2", 64),
+		cliDiffResult("trial.failpass", trials.StatusPass),
+		cliDiffResult("trial.passfail", trials.StatusFail),
+	)
+	regressedPath := writeReportFile(t, regressed)
+	code, stdout, stderr := runCLI([]string{"diff", "--baseline", baselinePath, "--current", regressedPath}, optionsFor(&fakeProvider{}))
+	if code != ExitTrialFailure || stderr != "" {
+		t.Fatalf("regressed diff: code=%d stderr=%q, want %d and empty stderr", code, stderr, ExitTrialFailure)
+	}
+	for _, want := range []string{
+		"# CageProof baseline diff",
+		"- **Regression:** yes",
+		"- New failures: trial.passfail",
+		"- Resolved failures: trial.failpass",
+		"| `trial.passfail` | PASS | FAIL |",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("diff missing %q\n%s", want, stdout)
+		}
+	}
+
+	recoveredPath := writeReportFile(t, baseline)
+	code, stdout, stderr = runCLI([]string{"diff", "--baseline", baselinePath, "--current", recoveredPath}, optionsFor(&fakeProvider{}))
+	if code != ExitPass || stderr != "" || !strings.Contains(stdout, "- **Regression:** no") {
+		t.Fatalf("recovered diff: code=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+
+	outputPath := filepath.Join(t.TempDir(), "diff.md")
+	code, stdout, stderr = runCLI([]string{
+		"diff", "--baseline", baselinePath, "--current", regressedPath, "--output", outputPath,
+	}, optionsFor(&fakeProvider{}))
+	if code != ExitTrialFailure || stdout != "" || stderr != "" {
+		t.Fatalf("file diff: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	data, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatalf("read diff output: %v", err)
+	}
+	if !strings.Contains(string(data), "# CageProof baseline diff") {
+		t.Fatalf("diff output file does not contain rendered diff: %s", data)
+	}
+}
+
+func TestDiffCommandRejectsInvalidInputs(t *testing.T) {
+	valid := writeReportFile(t, cliDiffReport(strings.Repeat("1", 64), cliDiffResult("trial.one", trials.StatusPass)))
+	invalid := filepath.Join(t.TempDir(), "invalid.json")
+	if err := os.WriteFile(invalid, []byte("{"), 0o644); err != nil {
+		t.Fatalf("write invalid report: %v", err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing.json")
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing baseline", []string{"diff", "--current", valid}, "--baseline is required"},
+		{"missing current", []string{"diff", "--baseline", valid}, "--current is required"},
+		{"empty output", []string{"diff", "--baseline", valid, "--current", valid, "--output", ""}, "--output cannot be empty"},
+		{"extra positional", []string{"diff", "--baseline", valid, "--current", valid, "extra"}, "unexpected positional"},
+		{"overwrite baseline", []string{"diff", "--baseline", valid, "--current", valid, "--output", valid}, "must not overwrite"},
+		{"missing baseline file", []string{"diff", "--baseline", missing, "--current", valid}, "baseline: read report"},
+		{"missing current file", []string{"diff", "--baseline", valid, "--current", missing}, "current: read report"},
+		{"invalid baseline", []string{"diff", "--baseline", invalid, "--current", valid}, "baseline: decode report"},
+		{"invalid current", []string{"diff", "--baseline", valid, "--current", invalid}, "current: decode report"},
+		{"unknown flag", []string{"diff", "--bogus"}, "flag provided but not defined"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(test.args, optionsFor(&fakeProvider{}))
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, test.want) {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 2 and %q", code, stdout, stderr, test.want)
+			}
+		})
+	}
+	code, _, stderr := runCLI([]string{"diff", "--help"}, optionsFor(&fakeProvider{}))
+	if code != ExitPass || !strings.Contains(stderr, "Usage: cageproof diff") {
+		t.Fatalf("diff --help = code %d, stderr %q", code, stderr)
 	}
 }

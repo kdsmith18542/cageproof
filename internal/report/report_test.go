@@ -324,6 +324,45 @@ func TestMarkdownShowsMetadataAndRemediationAsText(t *testing.T) {
 	}
 }
 
+func TestDecodeValidatesStrictlyAndPreservesSignature(t *testing.T) {
+	built := goodReport(t)
+	built.Signature = &Signature{
+		Scheme: "ed25519", SignatureB64: "AA==", KeyID: "test-key",
+		SignedAt: "2026-12-16T06:30:00Z",
+	}
+	var encoded bytes.Buffer
+	if err := Encode(&encoded, built); err != nil {
+		t.Fatalf("Encode() error = %v", err)
+	}
+	decoded, err := Decode(bytes.NewReader(encoded.Bytes()))
+	if err != nil {
+		t.Fatalf("Decode() error = %v", err)
+	}
+	if decoded.ReportID != built.ReportID || decoded.Signature == nil ||
+		*decoded.Signature != *built.Signature {
+		t.Fatalf("Decode() = %+v, want signature and identity preserved", decoded)
+	}
+
+	bad := map[string][]byte{
+		"empty":          nil,
+		"malformed":      []byte("{"),
+		"null":           []byte("null"),
+		"trailing":       append(append([]byte(nil), encoded.Bytes()...), []byte(` {}`)...),
+		"unknown field":  []byte(strings.Replace(string(encoded.Bytes()), `"schema_version": "0.1.0"`, `"schema_version": "0.1.0", "unexpected": true`, 1)),
+		"schema invalid": []byte(strings.Replace(string(encoded.Bytes()), fixedReportID, "not-a-report-id", 1)),
+	}
+	for name, data := range bad {
+		t.Run(name, func(t *testing.T) {
+			if decoded, err := Decode(bytes.NewReader(data)); err == nil {
+				t.Fatalf("Decode() succeeded for invalid input: %+v", decoded)
+			}
+		})
+	}
+	if _, err := Decode(nil); err == nil {
+		t.Fatal("Decode(nil) succeeded")
+	}
+}
+
 func TestNewReportID(t *testing.T) {
 	input := make([]byte, 32)
 	for i := range input {
