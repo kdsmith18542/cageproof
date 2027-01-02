@@ -26,6 +26,7 @@ versioned binary release has been published yet.
 - `isolation.non-root` reports an error for user names other than `root`, because a name does not show the user ID.
 - Markdown summaries show container settings as plain text, so Markdown or HTML in a mount path or other setting is not rendered. Metadata, remediation hints and limitations are escaped the same way.
 - Configuration digests cover device requests, device rules, shared namespaces and protected system paths, so they differ from digests in earlier reports.
+- Inline seccomp profiles are replaced by their digest regardless of the option key's case, so report evidence cannot echo profile contents.
 
 ### Fixed
 

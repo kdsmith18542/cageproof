@@ -63,7 +63,12 @@ func TestInspectorReadsSettingsOutsideTheFixture(t *testing.T) {
 	first.HostConfig.UsernsMode = "host"
 	first.HostConfig.DeviceRequests = []container.DeviceRequest{{Driver: "cdi", DeviceIDs: []string{"gpu=all"}}}
 	first.HostConfig.DeviceCgroupRules = []string{"c 1:3 rwm"}
-	first.HostConfig.SecurityOpt = []string{"no-new-privileges", `seccomp={"defaultAction":"SCMP_ACT_ERRNO"}`}
+	first.HostConfig.SecurityOpt = []string{
+		"no-new-privileges",
+		`seccomp={"defaultAction":"SCMP_ACT_ERRNO"}`,
+		`SECCOMP={"defaultAction":"SCMP_ACT_ERRNO","secret":"planted"}`,
+		`Seccomp:{"defaultAction":"SCMP_ACT_ERRNO","secret":"planted"}`,
+	}
 	second := runningContainer("id-2", "worker", "sha256:"+strings.Repeat("b", 64))
 	inspector := &Inspector{cli: &fakeClient{os: "linux", containers: map[string]container.InspectResponse{"web": first, "id-2": second}}}
 
@@ -85,8 +90,16 @@ func TestInspectorReadsSettingsOutsideTheFixture(t *testing.T) {
 	if web.NetworkMode != "private" {
 		t.Errorf("NetworkMode = %q, want the network's name", web.NetworkMode)
 	}
-	if web.SecurityOpt[0] != "no-new-privileges" || !strings.HasPrefix(web.SecurityOpt[1], "seccomp=custom-profile-sha256-") {
-		t.Errorf("SecurityOpt = %v, want the profile replaced by its digest", web.SecurityOpt)
+	if len(web.SecurityOpt) != 4 || web.SecurityOpt[0] != "no-new-privileges" {
+		t.Fatalf("SecurityOpt = %v, want original count with no-new-privileges intact", web.SecurityOpt)
+	}
+	for _, option := range web.SecurityOpt[1:] {
+		if !strings.HasPrefix(option, "seccomp=custom-profile-sha256-") {
+			t.Errorf("SecurityOpt = %v, want every inline profile replaced by its digest", web.SecurityOpt)
+		}
+	}
+	if strings.Contains(strings.Join(web.SecurityOpt, " "), "planted") {
+		t.Errorf("SecurityOpt = %v, inline profile contents leaked", web.SecurityOpt)
 	}
 	if _, err := runtime.ComputeConfigurationDigest(obs); err != nil {
 		t.Errorf("ComputeConfigurationDigest() error = %v", err)

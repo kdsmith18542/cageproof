@@ -128,9 +128,12 @@ func linuxServerVersion(ctx context.Context, cli readOnlyClient) (string, error)
 func securityOptions(options []string) []string {
 	result := append([]string(nil), options...)
 	for index, option := range result {
-		profile, found := strings.CutPrefix(option, "seccomp=")
-		if !found {
-			profile, found = strings.CutPrefix(option, "seccomp:")
+		profile, found := "", false
+		for _, prefix := range []string{"seccomp=", "seccomp:"} {
+			if len(option) >= len(prefix) && strings.EqualFold(option[:len(prefix)], prefix) {
+				profile, found = option[len(prefix):], true
+				break
+			}
 		}
 		if found && strings.HasPrefix(strings.TrimSpace(profile), "{") {
 			sum := sha256.Sum256([]byte(profile))
