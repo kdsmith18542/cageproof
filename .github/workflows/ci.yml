@@ -16,6 +16,7 @@ concurrency:
 env:
   CAGEPROOF_TEST_IMAGE: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   CAGEPROOF_POLICY_DIGEST: cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b
+  GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
   test:
@@ -112,6 +113,21 @@ jobs:
           name: cageproof-test-${{ matrix.name }}
           path: artifacts/tested.txt
           if-no-files-found: error
+
+  audit:
+    name: vulnerability audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run govulncheck
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
 
   docker_live:
     name: live Docker gate (${{ matrix.name }})
@@ -742,7 +758,7 @@ jobs:
 
   go_checks:
     name: Go checks
-    needs: [coverage, docker_live_checks, action]
+    needs: [coverage, docker_live_checks, action, audit]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -751,9 +767,11 @@ jobs:
           COVERAGE: ${{ needs.coverage.result }}
           DOCKER_LIVE: ${{ needs.docker_live_checks.result }}
           ACTION: ${{ needs.action.result }}
+          AUDIT: ${{ needs.audit.result }}
         run: |
           set -euo pipefail
           test "$COVERAGE" = "success"
           test "$DOCKER_LIVE" = "success"
           test "$ACTION" = "success"
-          echo "All Go checks, live Docker gates, Action checks, packages and cross-platform coverage passed."
+          test "$AUDIT" = "success"
+          echo "All Go checks, vulnerability audit, live Docker gates, Action checks, packages and cross-platform coverage passed."

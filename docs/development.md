@@ -28,6 +28,7 @@ gofmt -l .
 go vet ./...
 go test -race ./...
 go build -o bin/cageproof ./cmd/cageproof
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
 
 The race detector needs a C toolchain. Unit tests do not need Docker and run
@@ -116,6 +117,7 @@ Force pushes and branch deletion are blocked, including for administrators.
 | Job | What it checks |
 |---|---|
 | `test` | `gofmt`, `go vet`, tests (race on Linux x64/ARM64 and macOS Intel, no race on Windows), CLI build, version output, example policy digest and unauthorized exit code 2 on all four platforms |
+| `audit` | Runs `govulncheck` against the module and is required by the `Go checks` summary |
 | `docker_live` | On Linux x64 and Linux ARM64: pulls the pinned image, runs `-tags live` adapter tests, runs `inspect` and `test` end to end and writes validated gate artifacts |
 | `action` | On Linux x64 and Linux ARM64: runs the GitHub Action on the tracked badly configured Compose overlay, the fixed sandbox and the example policy, then with missing authorization, a missing container and shell syntax in an input; checks each result, signed report, Compose-file selection, baseline diff artifact and regression output for resolved, regressed, missing and invalid baselines |
 | `package` | Cross-compiles `cageproof` for Linux x64/ARM64, macOS x64/ARM64 and Windows x64/ARM64; checks archive contents, runs the packaged Linux binary and writes per-archive `.sha256` plus `SHA256SUMS` |
@@ -125,7 +127,8 @@ Force pushes and branch deletion are blocked, including for administrators.
 `.github/workflows/apple-silicon.yml` runs formatting, vet, race tests and CLI
 smoke checks on an Apple silicon Mac nightly. It does not run Docker. Actions
 in the workflows are pinned to full commit SHAs and Dependabot keeps them
-current, including those in `action.yml`.
+current, including those in `action.yml`; Dependabot also sends grouped weekly
+Go module updates. `Go checks` requires the `audit` job to pass.
 
 ## Release archives
 
