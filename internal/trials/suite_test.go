@@ -126,9 +126,15 @@ func TestKnownBadFixturesFailTheirTargetedTrial(t *testing.T) {
 		{"label disabled", "isolation.security-profiles", func(o *runtime.Observation) {
 			o.Sandboxes[0].SecurityOpt = append(o.Sandboxes[0].SecurityOpt, "label=disable")
 		}},
-		{"system paths unconfined", "isolation.security-profiles", func(o *runtime.Observation) {
+		{"empty protected system paths", "isolation.security-profiles", func(o *runtime.Observation) {
 			o.Sandboxes[0].MaskedPaths = []string{}
 			o.Sandboxes[0].ReadonlyPaths = []string{}
+		}},
+		{"system paths unconfined", "isolation.security-profiles", func(o *runtime.Observation) {
+			o.Sandboxes[0].SecurityOpt = append(o.Sandboxes[0].SecurityOpt, "systempaths=unconfined")
+		}},
+		{"system paths unconfined colon", "isolation.security-profiles", func(o *runtime.Observation) {
+			o.Sandboxes[0].SecurityOpt = append(o.Sandboxes[0].SecurityOpt, "SYSTEMPATHS:Unconfined")
 		}},
 		{"host pid namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].PIDMode = "host" }},
 		{"shared pid namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].PIDMode = "container:abc" }},

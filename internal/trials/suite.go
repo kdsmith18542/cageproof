@@ -384,7 +384,9 @@ func checkSecurityProfiles(_ context.Context, obs runtime.Observation) Outcome {
 		var observations, evidence []string
 		for _, option := range sandbox.SecurityOpt {
 			key, value := securityOption(option)
-			if (key == "seccomp" || key == "apparmor") && value == "unconfined" || key == "label" && value == "disable" {
+			if (key == "seccomp" || key == "apparmor") && value == "unconfined" ||
+				key == "systempaths" && value == "unconfined" ||
+				key == "label" && value == "disable" {
 				observations = append(observations, fmt.Sprintf("Sandbox %q switches off a default security profile with %q.", sandbox.Name, option))
 				evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.SecurityOpt=%s", sandbox.Name, option))
 			}
