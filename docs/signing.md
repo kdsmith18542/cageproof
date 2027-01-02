@@ -57,6 +57,25 @@ fingerprint, and verifies the signature. Exit codes:
 
 `cageproof diff` reports are not signed or verified automatically.
 
+## GitHub Action
+
+The GitHub Action accepts an optional `signing-key` input with a path to a
+PKCS#8 private key PEM on the runner and signs the report it keeps as an
+artifact. Its `signed` output is `true` when the report was signed and `false`
+otherwise. The sample workflow below creates a throwaway key pair on the
+runner and verifies the kept report afterwards; in a real workflow, provide
+the private key from a restricted secret file instead.
+
+```yaml
+- uses: kdsmith18542/cageproof@COMMIT_SHA
+  with:
+    authorized: true
+    containers: my-agent-1
+    signing-key: path/to/cageproof-private.pem
+```
+
+Do not expose a signing key to workflows that run untrusted pull-request code.
+
 ## Limitations
 
 - Signatures prove possession of the private key and that signed report content
@@ -70,4 +89,3 @@ fingerprint, and verifies the signature. Exit codes:
   `cageproof verify` themselves.
 - Canonicalization uses CageProof's report struct JSON encoding. Verification
   should use a CageProof version that knows the report schema used to sign it.
-- The GitHub Action does not currently have a signing-key input.

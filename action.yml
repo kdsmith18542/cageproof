@@ -24,6 +24,9 @@ inputs:
   timeout:
     description: Time limit for the checks, such as 90s or 2m.
     default: 2m
+  signing-key:
+    description: Optional path to an Ed25519 PKCS#8 private key PEM on the runner used to sign the report.
+    default: ""
   artifact-name:
     description: Name of the report artifact. It must be unique within a workflow run.
     default: cageproof-report
@@ -38,6 +41,9 @@ outputs:
   summary:
     description: Path to the Markdown summary. Empty when no report was written.
     value: ${{ steps.check.outputs.summary }}
+  signed:
+    description: '"true" when a signing-key was supplied and the report was signed, otherwise "false".'
+    value: ${{ steps.check.outputs.signed || 'false' }}
   artifact-url:
     description: URL of the report artifact. Empty when no report was written.
     value: ${{ steps.upload.outputs.artifact-url }}
@@ -74,6 +80,7 @@ runs:
         CAGEPROOF_INPUT_NAME: ${{ inputs.name }}
         CAGEPROOF_INPUT_POLICY: ${{ inputs.policy }}
         CAGEPROOF_INPUT_TIMEOUT: ${{ inputs.timeout }}
+        CAGEPROOF_INPUT_SIGNING_KEY: ${{ inputs.signing-key }}
 
     - name: Keep the report
       id: upload
