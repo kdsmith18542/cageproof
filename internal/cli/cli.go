@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"time"
 
@@ -198,8 +199,24 @@ func (f runFlags) validate() error {
 		return errors.New("--output cannot be empty")
 	case *f.summary == "-":
 		return errors.New("--summary must be a file path, not stdout")
+	case *f.output != "-" && *f.summary != "" && samePath(*f.output, *f.summary):
+		return errors.New("--output and --summary must be different files")
 	}
 	return nil
+}
+
+func samePath(first, second string) bool {
+	if resolved, err := filepath.Abs(first); err == nil {
+		first = resolved
+	}
+	if resolved, err := filepath.Abs(second); err == nil {
+		second = resolved
+	}
+	first, second = filepath.Clean(first), filepath.Clean(second)
+	if goruntime.GOOS == "windows" {
+		return strings.EqualFold(first, second)
+	}
+	return first == second
 }
 
 func (f runFlags) checkAuthorization() error {
