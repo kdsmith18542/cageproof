@@ -11,7 +11,7 @@ versioned binary release has been published yet.
 - Docker target adapter that creates an internal network and two hardened containers, inspects them, and cleans up containers and networks even after failed runs.
 - `cageproof inspect`, which applies the checks to running containers named on the command line without changing them. It uses the same authorization gate, exit codes and report format as `cageproof test`.
 - `cageproof inspect --compose-file <file>` and `--compose-project <name>` to select running containers by Docker Compose project label, resolving the project name from `COMPOSE_PROJECT_NAME`, top-level Compose `name`, or normalized directory name. `internal/compose` parses only project identity; CageProof does not start or alter Compose services.
-- GitHub Action `compose-file` input for `inspect`, using the same Compose project selection.
+- GitHub Action `compose-file` input for `inspect`, using the same Compose project selection. The Action CI covers Compose-file selection, conflicting Compose/container inputs and missing Compose files.
 - `cageproof diff`, a deterministic baseline-versus-current report comparison that surfaces policy/configuration/runtime changes, status changes, new and resolved failures/errors, added and missing trials, and skipped trials. It exits 1 on new failures, new errors or missing baseline trials.
 - Strict report JSON decoding with unknown-field, trailing-document and schema validation, preserving the optional signature block allowed by schema 0.1.0.
 - Optional Ed25519 report signing via `--signing-key` on `test` and `inspect`, `cageproof keygen` for PKCS#8/PKIX PEM key pairs, and `cageproof verify` for signature verification and tamper detection. Signed reports remain schema 0.1.0.

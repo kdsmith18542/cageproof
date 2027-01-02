@@ -379,6 +379,25 @@ jobs:
           containers: $(touch injected) `touch injected` ; touch injected
           artifact-name: action-injection-${{ matrix.name }}
 
+      - name: Inspect with conflicting compose-file and containers
+        id: compose-conflict
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          containers: ${{ steps.fixed.outputs.containers }}
+          compose-file: cageproof/examples/sandbox.compose.yaml
+          artifact-name: action-compose-conflict-${{ matrix.name }}
+
+      - name: Inspect with a missing compose file
+        id: compose-missing
+        continue-on-error: true
+        uses: ./cageproof
+        with:
+          authorized: true
+          compose-file: missing-compose.yaml
+          artifact-name: action-compose-missing-${{ matrix.name }}
+
       - name: Inspect with a missing baseline
         id: missing-baseline
         continue-on-error: true
@@ -443,6 +462,8 @@ jobs:
             unauthorized failure ${{ steps.unauthorized.outcome }} error ${{ steps.unauthorized.outputs.result }}
             missing failure ${{ steps.missing.outcome }} error ${{ steps.missing.outputs.result }}
             injection failure ${{ steps.injection.outcome }} error ${{ steps.injection.outputs.result }}
+            compose-conflict failure ${{ steps.compose-conflict.outcome }} error ${{ steps.compose-conflict.outputs.result }}
+            compose-missing failure ${{ steps.compose-missing.outcome }} error ${{ steps.compose-missing.outputs.result }}
             missing-baseline failure ${{ steps.missing-baseline.outcome }} error ${{ steps.missing-baseline.outputs.result }}
             invalid-baseline failure ${{ steps.invalid-baseline.outcome }} error ${{ steps.invalid-baseline.outputs.result }}
             regressed failure ${{ steps.regressed.outcome }} fail ${{ steps.regressed.outputs.result }}
