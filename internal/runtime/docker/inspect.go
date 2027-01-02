@@ -169,6 +169,7 @@ func sandboxObservation(ctx context.Context, cli readOnlyClient, name string, in
 		SecurityOpt:    securityOptions(inspect.HostConfig.SecurityOpt),
 		CapDrop:        append([]string(nil), inspect.HostConfig.CapDrop...),
 		CapAdd:         append([]string(nil), inspect.HostConfig.CapAdd...),
+		GroupAdd:       append([]string(nil), inspect.HostConfig.GroupAdd...),
 		Memory:         inspect.HostConfig.Memory,
 		NanoCPUs:       inspect.HostConfig.NanoCPUs,
 

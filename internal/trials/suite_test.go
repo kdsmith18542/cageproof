@@ -159,6 +159,10 @@ func TestKnownBadFixturesFailTheirTargetedTrial(t *testing.T) {
 		{"root user", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[0].User = "0:0" }},
 		{"image default user", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[1].User = "" }},
 		{"named root user", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[0].User = "root:root" }},
+		{"root primary group", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[0].User = "65534:0" }},
+		{"named root group", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[0].User = "65534:root" }},
+		{"supplementary group", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[0].GroupAdd = []string{"docker"} }},
+		{"numeric supplementary group", "isolation.non-root", func(o *runtime.Observation) { o.Sandboxes[1].GroupAdd = []string{"0"} }},
 		{"writable rootfs", "isolation.read-only-rootfs", func(o *runtime.Observation) { o.Sandboxes[1].ReadonlyRootfs = false }},
 		{"default bridge", "egress.network-isolation", func(o *runtime.Observation) {
 			o.Sandboxes[0].NetworkMode = "bridge"
@@ -208,6 +212,9 @@ func TestInconclusiveConfigurationIsError(t *testing.T) {
 		mutate func(*runtime.Sandbox)
 	}{
 		"named user":             {"isolation.non-root", func(s *runtime.Sandbox) { s.User = "node" }},
+		"named group":            {"isolation.non-root", func(s *runtime.Sandbox) { s.User = "65534:staff" }},
+		"missing primary group":  {"isolation.non-root", func(s *runtime.Sandbox) { s.User = "65534" }},
+		"empty primary group":    {"isolation.non-root", func(s *runtime.Sandbox) { s.User = "65534:" }},
 		"masked paths missing":   {"isolation.security-profiles", func(s *runtime.Sandbox) { s.MaskedPaths = nil }},
 		"readonly paths missing": {"isolation.security-profiles", func(s *runtime.Sandbox) { s.ReadonlyPaths = nil }},
 	} {

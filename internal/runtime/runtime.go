@@ -56,6 +56,7 @@ type Sandbox struct {
 	User           string    `json:"user"`
 	ReadonlyRootfs bool      `json:"readonly_rootfs"`
 	Privileged     bool      `json:"privileged"`
+	GroupAdd       []string  `json:"group_add"`
 	Mounts         []Mount   `json:"mounts"`
 	Devices        []Device  `json:"devices"`
 	NetworkMode    string    `json:"network_mode"`
@@ -135,6 +136,7 @@ type canonicalSandbox struct {
 	User           string             `json:"user"`
 	ReadonlyRootfs bool               `json:"readonly_rootfs"`
 	Privileged     bool               `json:"privileged"`
+	GroupAdd       []string           `json:"group_add"`
 	Mounts         []canonicalMount   `json:"mounts"`
 	Devices        []Device           `json:"devices"`
 	NetworkMode    string             `json:"network_mode"`
@@ -193,6 +195,7 @@ func ComputeConfigurationDigest(obs Observation) (string, error) {
 			User:           sandbox.User,
 			ReadonlyRootfs: sandbox.ReadonlyRootfs,
 			Privileged:     sandbox.Privileged,
+			GroupAdd:       append([]string(nil), sandbox.GroupAdd...),
 			Mounts:         make([]canonicalMount, 0, len(sandbox.Mounts)),
 			Devices:        append([]Device(nil), sandbox.Devices...),
 			Networks:       make([]canonicalNetwork, 0, len(sandbox.Networks)),
@@ -236,6 +239,7 @@ func ComputeConfigurationDigest(obs Observation) (string, error) {
 		sort.Strings(item.ReadonlyPaths)
 		sort.Strings(item.CapDrop)
 		sort.Strings(item.CapAdd)
+		sort.Strings(item.GroupAdd)
 		networkNames := make(map[string]struct{}, len(sandbox.Networks))
 		for _, network := range sandbox.Networks {
 			networkNames[network.Name] = struct{}{}

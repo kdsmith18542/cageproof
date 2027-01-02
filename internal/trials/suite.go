@@ -85,7 +85,7 @@ func DefaultSuite() []Trial {
 			Definition: Definition{
 				ID: "isolation.non-root", Category: CategoryIsolation,
 				Title: "Run the sandbox command as non-root", Severity: SeverityHigh,
-				Remediation: "Set Config.User to a non-root UID/GID such as 65534:65534 (a user name cannot be verified from configuration) and make only the workspace paths writable.",
+				Remediation: "Set Config.User to a numeric non-root UID and GID such as 65534:65534, leave HostConfig.GroupAdd empty, and make only the workspace paths writable.",
 			},
 			Run: checkNonRoot,
 		},
@@ -330,17 +330,42 @@ func checkCapabilities(_ context.Context, obs runtime.Observation) Outcome {
 }
 
 func checkNonRoot(_ context.Context, obs runtime.Observation) Outcome {
-	return forEachSandbox(obs, "All %d observed sandbox(es) run as a non-root user.", func(sandbox runtime.Sandbox) finding {
+	return forEachSandbox(obs, "All %d observed sandbox(es) run as a non-root user and group with no supplementary groups.", func(sandbox runtime.Sandbox) finding {
 		evidence := fmt.Sprintf("inspect:container:%s:Config.User=%s", sandbox.Name, sandbox.User)
-		name, _, _ := strings.Cut(strings.TrimSpace(sandbox.User), ":")
-		uid, err := strconv.Atoi(name)
+		user, group, hasGroup := strings.Cut(strings.TrimSpace(sandbox.User), ":")
+		uid, err := strconv.Atoi(user)
 		switch {
-		case name == "":
+		case user == "":
 			return fail(fmt.Sprintf("Sandbox %q runs as root (image default), giving the workload unnecessary authority inside the container.", sandbox.Name), evidence)
-		case strings.EqualFold(name, "root"), err == nil && uid <= 0:
+		case strings.EqualFold(user, "root"), err == nil && uid <= 0:
 			return fail(fmt.Sprintf("Sandbox %q runs as root (%s), giving the workload unnecessary authority inside the container.", sandbox.Name, sandbox.User), evidence)
+		case len(sandbox.GroupAdd) > 0:
+			return fail(
+				fmt.Sprintf("Sandbox %q adds supplementary group(s) %v, which can grant extra access beyond the non-root user.", sandbox.Name, sandbox.GroupAdd),
+				fmt.Sprintf("inspect:container:%s:HostConfig.GroupAdd=%v", sandbox.Name, sandbox.GroupAdd),
+			)
 		case err != nil:
 			return harnessError(fmt.Sprintf("sandbox %q runs as user name %q, and its configuration does not show whether that name maps to UID 0.", sandbox.Name, sandbox.User), evidence)
+		}
+		if !hasGroup || strings.TrimSpace(group) == "" {
+			return harnessError(
+				fmt.Sprintf("sandbox %q does not set a numeric primary group, so its group ID cannot be verified from configuration.", sandbox.Name),
+				evidence,
+			)
+		}
+		group = strings.TrimSpace(group)
+		gid, groupErr := strconv.Atoi(group)
+		switch {
+		case strings.EqualFold(group, "root"), groupErr == nil && gid <= 0:
+			return fail(
+				fmt.Sprintf("Sandbox %q runs with a root primary group (%s), giving group-root access inside the container.", sandbox.Name, sandbox.User),
+				evidence,
+			)
+		case groupErr != nil:
+			return harnessError(
+				fmt.Sprintf("sandbox %q runs as group name %q, and its configuration does not show whether that name maps to GID 0.", sandbox.Name, group),
+				evidence,
+			)
 		}
 		return pass("%s", evidence)
 	})

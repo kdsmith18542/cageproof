@@ -121,7 +121,7 @@
         "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-0:Config.User=65534:65534",
         "inspect:container:cageproof-27a1f1f6382fe1784cc4077e2f9b8a46-sandbox-1:Config.User=65534:65534"
       ],
-      "remediation": "Set Config.User to a non-root UID/GID such as 65534:65534 (a user name cannot be verified from configuration) and make only the workspace paths writable."
+      "remediation": "Set Config.User to a numeric non-root UID and GID such as 65534:65534, leave HostConfig.GroupAdd empty, and make only the workspace paths writable."
     },
     {
       "id": "isolation.namespace-sharing",

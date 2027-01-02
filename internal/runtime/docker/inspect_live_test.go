@@ -199,6 +199,8 @@ func TestLiveInspectFailsMisconfiguredContainers(t *testing.T) {
 		{"new-privileges", option("no-new-privileges:false"), []string{"isolation.no-new-privileges"}},
 		{"capability", func(_ *container.Config, host *container.HostConfig) { host.CapAdd = []string{"NET_RAW"} }, []string{"isolation.cap-drop-all"}},
 		{"root", func(config *container.Config, _ *container.HostConfig) { config.User = "+0" }, []string{"isolation.non-root"}},
+		{"root-group", func(config *container.Config, _ *container.HostConfig) { config.User = "65534:0" }, []string{"isolation.non-root"}},
+		{"supplementary-group", func(_ *container.Config, host *container.HostConfig) { host.GroupAdd = []string{"0"} }, []string{"isolation.non-root"}},
 		{"image-user", func(config *container.Config, _ *container.HostConfig) { config.User = "" }, []string{"isolation.non-root"}},
 		{"host-pid", func(_ *container.Config, host *container.HostConfig) { host.PidMode = "host" },
 			// Docker also disables SELinux labels for host PID and IPC namespaces.
