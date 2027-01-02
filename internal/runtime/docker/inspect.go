@@ -178,6 +178,7 @@ func sandboxObservation(ctx context.Context, cli readOnlyClient, name string, in
 		IPCMode:           string(inspect.HostConfig.IpcMode),
 		UTSMode:           string(inspect.HostConfig.UTSMode),
 		UserNSMode:        string(inspect.HostConfig.UsernsMode),
+		CgroupNSMode:      string(inspect.HostConfig.CgroupnsMode),
 		MaskedPaths:       inspect.HostConfig.MaskedPaths,
 		ReadonlyPaths:     inspect.HostConfig.ReadonlyPaths,
 	}

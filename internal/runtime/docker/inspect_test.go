@@ -61,6 +61,7 @@ func TestInspectorReadsSettingsOutsideTheFixture(t *testing.T) {
 	first.HostConfig.IpcMode = "container:abc"
 	first.HostConfig.UTSMode = "host"
 	first.HostConfig.UsernsMode = "host"
+	first.HostConfig.CgroupnsMode = "host"
 	first.HostConfig.DeviceRequests = []container.DeviceRequest{{Driver: "cdi", DeviceIDs: []string{"gpu=all"}}}
 	first.HostConfig.DeviceCgroupRules = []string{"c 1:3 rwm"}
 	first.HostConfig.GroupAdd = []string{"docker"}
@@ -82,7 +83,7 @@ func TestInspectorReadsSettingsOutsideTheFixture(t *testing.T) {
 	}
 	web := obs.Sandboxes[0]
 	if web.PIDMode != "host" || web.IPCMode != "container:abc" || web.UTSMode != "host" || web.UserNSMode != "host" ||
-		len(web.DeviceRequests) != 1 || len(web.DeviceCgroupRules) != 1 ||
+		web.CgroupNSMode != "host" || len(web.DeviceRequests) != 1 || len(web.DeviceCgroupRules) != 1 ||
 		len(web.GroupAdd) != 1 || web.GroupAdd[0] != "docker" || web.MaskedPaths == nil || len(web.MaskedPaths) != 0 {
 		t.Fatalf("settings were not read: %+v", web)
 	}

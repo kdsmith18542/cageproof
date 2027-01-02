@@ -74,6 +74,7 @@ type Sandbox struct {
 	IPCMode           string          `json:"ipc_mode"`
 	UTSMode           string          `json:"uts_mode"`
 	UserNSMode        string          `json:"userns_mode"`
+	CgroupNSMode      string          `json:"cgroupns_mode"`
 	// MaskedPaths and ReadonlyPaths are nil when the runtime did not report them.
 	MaskedPaths   []string `json:"masked_paths"`
 	ReadonlyPaths []string `json:"readonly_paths"`
@@ -154,6 +155,7 @@ type canonicalSandbox struct {
 	IPCMode           string          `json:"ipc_mode"`
 	UTSMode           string          `json:"uts_mode"`
 	UserNSMode        string          `json:"userns_mode"`
+	CgroupNSMode      string          `json:"cgroupns_mode"`
 	MaskedPaths       []string        `json:"masked_paths"`
 	ReadonlyPaths     []string        `json:"readonly_paths"`
 }
@@ -212,6 +214,7 @@ func ComputeConfigurationDigest(obs Observation) (string, error) {
 			IPCMode:           canonicalMode(sandbox.IPCMode),
 			UTSMode:           canonicalMode(sandbox.UTSMode),
 			UserNSMode:        canonicalMode(sandbox.UserNSMode),
+			CgroupNSMode:      canonicalMode(sandbox.CgroupNSMode),
 			MaskedPaths:       append([]string(nil), sandbox.MaskedPaths...),
 			ReadonlyPaths:     append([]string(nil), sandbox.ReadonlyPaths...),
 		}

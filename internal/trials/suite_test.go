@@ -141,6 +141,7 @@ func TestKnownBadFixturesFailTheirTargetedTrial(t *testing.T) {
 		{"host ipc namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].IPCMode = "host" }},
 		{"host uts namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].UTSMode = "host" }},
 		{"host user namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].UserNSMode = "host" }},
+		{"host cgroup namespace", "isolation.namespace-sharing", func(o *runtime.Observation) { o.Sandboxes[0].CgroupNSMode = "host" }},
 		{"no-new-privileges switched back off", "isolation.no-new-privileges", func(o *runtime.Observation) {
 			o.Sandboxes[0].SecurityOpt = []string{"no-new-privileges:true", "no-new-privileges=false"}
 		}},

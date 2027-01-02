@@ -206,6 +206,7 @@ func TestLiveInspectFailsMisconfiguredContainers(t *testing.T) {
 			// Docker also disables SELinux labels for host PID and IPC namespaces.
 			[]string{"isolation.namespace-sharing", "isolation.security-profiles"}},
 		{"host-uts", func(_ *container.Config, host *container.HostConfig) { host.UTSMode = "host" }, []string{"isolation.namespace-sharing"}},
+		{"host-cgroup-ns", func(_ *container.Config, host *container.HostConfig) { host.CgroupnsMode = "host" }, []string{"isolation.namespace-sharing"}},
 		{"seccomp", option("seccomp=unconfined"), []string{"isolation.security-profiles"}},
 		{"system-paths", func(_ *container.Config, host *container.HostConfig) {
 			host.MaskedPaths, host.ReadonlyPaths = []string{}, []string{}
