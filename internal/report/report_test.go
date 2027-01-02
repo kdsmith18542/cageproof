@@ -270,6 +270,7 @@ func TestEncodeAndMarkdown(t *testing.T) {
 		"Remediation:",
 		"## Limitations",
 		built.Limitations[0],
+		"- **Signature:** none",
 	} {
 		if !strings.Contains(markdown, want) {
 			t.Errorf("Markdown() missing %q\n%s", want, markdown)
@@ -394,6 +395,30 @@ func FuzzDecode(f *testing.F) {
 			t.Fatalf("round-tripped report identity changed: %+v vs %+v", decoded, again)
 		}
 	})
+}
+
+func TestMarkdownShowsSignatureMetadataAsText(t *testing.T) {
+	built := goodReport(t)
+	built.Signature = &Signature{
+		Scheme: "ed25519", SignatureB64: "AA==", KeyID: "key-1",
+		SignedAt: "2026-12-16T06:30:00Z",
+	}
+	markdown := Markdown(built)
+	for _, want := range []string{
+		"- **Signature:** ed25519 (key_id key-1, signed_at 2026-12-16T06:30:00Z)\n",
+	} {
+		if !strings.Contains(markdown, want) {
+			t.Errorf("Markdown() missing %q\n%s", want, markdown)
+		}
+	}
+	built.Signature.KeyID = "key\n## Injected <x>"
+	markdown = Markdown(built)
+	if strings.Contains(markdown, "\n## Injected") {
+		t.Fatalf("Markdown() allowed signature metadata to inject a heading:\n%s", markdown)
+	}
+	if !strings.Contains(markdown, "key_id key ## Injected &lt;x&gt;") {
+		t.Fatalf("Markdown() did not escape signature metadata:\n%s", markdown)
+	}
 }
 
 func TestNewReportID(t *testing.T) {

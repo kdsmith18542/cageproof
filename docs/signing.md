@@ -55,6 +55,10 @@ fingerprint, and verifies the signature. Exit codes:
 - `2`: invalid flags, unreadable input, invalid report JSON/schema, or invalid
   public key file.
 
+Markdown summaries display the signature scheme, key ID and signing time
+metadata when a signature block is present, or `Signature: none` otherwise.
+This display does not verify the signature; run `cageproof verify` to check it.
+
 `cageproof diff` reports are not signed or verified automatically.
 
 ## GitHub Action

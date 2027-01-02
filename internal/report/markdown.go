@@ -22,6 +22,21 @@ func Markdown(report *Report) string {
 	}
 	fmt.Fprintf(&out, ")\n- **Configuration digest:** `%s`\n", report.Target.ConfigurationDigest)
 	fmt.Fprintf(&out, "- **Policy:** %s (`%s`)\n", markdownText(report.Policy.Name), report.Policy.Digest)
+	if report.Signature == nil {
+		fmt.Fprintln(&out, "- **Signature:** none")
+	} else {
+		fmt.Fprintf(&out, "- **Signature:** %s", markdownText(report.Signature.Scheme))
+		if report.Signature.KeyID != "" {
+			fmt.Fprintf(&out, " (key_id %s", markdownText(report.Signature.KeyID))
+			if report.Signature.SignedAt != "" {
+				fmt.Fprintf(&out, ", signed_at %s", markdownText(report.Signature.SignedAt))
+			}
+			fmt.Fprint(&out, ")")
+		} else if report.Signature.SignedAt != "" {
+			fmt.Fprintf(&out, " (signed_at %s)", markdownText(report.Signature.SignedAt))
+		}
+		fmt.Fprintln(&out)
+	}
 	fmt.Fprintln(&out)
 
 	fmt.Fprintln(&out, "## Result")
