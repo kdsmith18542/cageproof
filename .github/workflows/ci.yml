@@ -208,8 +208,8 @@ jobs:
           assert report["target"]["runtime"] == "docker", report["target"]
           assert report["policy"]["name"] == "default-coding-agent", report["policy"]
           assert report["policy"]["digest"] == policy_digest, report["policy"]
-          assert summary["total"] == 12, summary
-          assert summary["passed"] == 12 and summary["failed"] == 0 and summary["errors"] == 0, summary
+          assert summary["total"] == 13, summary
+          assert summary["passed"] == 13 and summary["failed"] == 0 and summary["errors"] == 0, summary
           assert len(report["limitations"]) > 0, "report has no limitations"
           trials = sorted(
               (

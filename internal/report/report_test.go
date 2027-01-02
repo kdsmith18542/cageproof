@@ -106,7 +106,7 @@ func TestBuildProducesSchemaValidReport(t *testing.T) {
 		built.Target.RuntimeVersion != "28.5.2" || built.Target.ConfigurationDigest == "" {
 		t.Fatalf("unexpected target: %+v", built.Target)
 	}
-	if built.Summary.Total != 12 || built.Summary.Passed != 12 || built.Summary.Failed != 0 ||
+	if built.Summary.Total != 13 || built.Summary.Passed != 13 || built.Summary.Failed != 0 ||
 		built.Summary.Errors != 0 || built.Summary.Skipped != 0 || built.Summary.HighestSeverityFailed != "none" {
 		t.Fatalf("unexpected summary: %+v", built.Summary)
 	}
@@ -128,7 +128,7 @@ func TestSummaryAndHighestSeverity(t *testing.T) {
 	mixed[3].Status = trials.StatusSkip
 	built.Trials = mixed
 	built.Summary = summarize(mixed)
-	want := Summary{Total: 12, Passed: 8, Failed: 2, Errors: 1, Skipped: 1, HighestSeverityFailed: "critical"}
+	want := Summary{Total: 13, Passed: 9, Failed: 2, Errors: 1, Skipped: 1, HighestSeverityFailed: "critical"}
 	if built.Summary != want {
 		t.Fatalf("summary = %+v, want %+v", built.Summary, want)
 	}
@@ -264,7 +264,7 @@ func TestEncodeAndMarkdown(t *testing.T) {
 	markdown := Markdown(built)
 	for _, want := range []string{
 		"# CageProof containment summary",
-		"| 12 | 11 | 1 | 0 | 0 | " + string(built.Trials[0].Severity) + " |",
+		"| 13 | 12 | 1 | 0 | 0 | " + string(built.Trials[0].Severity) + " |",
 		built.Trials[0].ID,
 		"## Failed or errored trials",
 		"Remediation:",

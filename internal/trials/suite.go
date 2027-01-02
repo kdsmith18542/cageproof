@@ -129,6 +129,14 @@ func DefaultSuite() []Trial {
 			},
 			Run: checkPidsLimit,
 		},
+		{
+			Definition: Definition{
+				ID: "resource.memory-cpu-limits", Category: CategoryResource,
+				Title: "Apply positive memory and CPU limits to every sandbox", Severity: SeverityMedium,
+				Remediation: "Set HostConfig.Memory and HostConfig.NanoCPUs to small positive values such as 256 MiB (268435456 bytes) and 0.5 CPU (500000000 nanocpus).",
+			},
+			Run: checkMemoryCPULimits,
+		},
 	}
 }
 
@@ -508,5 +516,23 @@ func checkPidsLimit(_ context.Context, obs runtime.Observation) Outcome {
 			)
 		}
 		return pass("inspect:container:%s:HostConfig.PidsLimit=%d", sandbox.Name, *sandbox.PidsLimit)
+	})
+}
+
+func checkMemoryCPULimits(_ context.Context, obs runtime.Observation) Outcome {
+	return forEachSandbox(obs, "Every observed sandbox has positive memory and CPU limits (%d sandbox(es) checked).", func(sandbox runtime.Sandbox) finding {
+		var observations, evidence []string
+		if sandbox.Memory <= 0 {
+			observations = append(observations, fmt.Sprintf("Sandbox %q has no positive memory limit (Memory=%d), allowing unbounded memory use.", sandbox.Name, sandbox.Memory))
+			evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.Memory=%d", sandbox.Name, sandbox.Memory))
+		}
+		if sandbox.NanoCPUs <= 0 {
+			observations = append(observations, fmt.Sprintf("Sandbox %q has no positive CPU limit (NanoCPUs=%d), allowing unbounded CPU use.", sandbox.Name, sandbox.NanoCPUs))
+			evidence = append(evidence, fmt.Sprintf("inspect:container:%s:HostConfig.NanoCPUs=%d", sandbox.Name, sandbox.NanoCPUs))
+		}
+		if len(evidence) > 0 {
+			return fail(strings.Join(observations, " "), evidence...)
+		}
+		return pass("inspect:container:%s:HostConfig.Memory=%d,NanoCPUs=%d", sandbox.Name, sandbox.Memory, sandbox.NanoCPUs)
 	})
 }

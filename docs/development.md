@@ -9,7 +9,7 @@
 | `internal/policy` | Strict policy v0.1 parsing and digesting |
 | `internal/runner` | Run orchestration and deterministic report ID generation |
 | `internal/runtime/docker` | Docker adapters for the test fixture and for existing containers, and opt-in `live`-tagged tests |
-| `internal/trials` | The 12 read-only containment checks |
+| `internal/trials` | The 13 read-only containment checks |
 | `internal/report` | Strict report decoding, report 0.1.0 JSON and Markdown rendering |
 | `internal/diff` | Deterministic baseline vs current report comparison |
 | `internal/signing` | Ed25519 key PEM encoding, report signing and verification |
@@ -85,7 +85,7 @@ report with Python 3 before writing canonical artifacts to `artifacts/gate`:
 - `summary.json` — `cases.json` plus platform, commit and command flags;
 - `report.json`, `summary.md`, `cli.out` — the raw artifacts as evidence.
 
-The gate asserts schema 0.1.0, 12 trials, 12 passed, 0 failed/errored, at
+The gate asserts schema 0.1.0, 13 trials, 13 passed, 0 failed/errored, at
 least one limitation, the expected generator version and the example policy
 digest `cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b`.
 Linux x64 and Linux ARM64 must produce identical `cases.json`.
