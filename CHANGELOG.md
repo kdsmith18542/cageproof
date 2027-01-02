@@ -12,6 +12,7 @@ versioned binary release has been published yet.
 - `cageproof inspect`, which applies the checks to running containers named on the command line without changing them. It uses the same authorization gate, exit codes and report format as `cageproof test`.
 - `cageproof diff`, a deterministic baseline-versus-current report comparison that surfaces policy/configuration/runtime changes, status changes, new and resolved failures/errors, added and missing trials, and skipped trials. It exits 1 on new failures, new errors or missing baseline trials.
 - Strict report JSON decoding with unknown-field, trailing-document and schema validation, preserving the optional signature block allowed by schema 0.1.0.
+- Optional Ed25519 report signing via `--signing-key` on `test` and `inspect`, `cageproof keygen` for PKCS#8/PKIX PEM key pairs, and `cageproof verify` for signature verification and tamper detection. Signed reports remain schema 0.1.0.
 - GitHub Action that runs `inspect` or `test` in a workflow, fails the job when a check fails or cannot be completed, and keeps the report as an artifact and in the run summary.
 - Example Compose sandbox that passes every check.
 - Twelve read-only containment checks covering privileged mode, runtime socket mounts, host mounts, devices, privilege escalation, capabilities, user, shared namespaces, security profiles, read-only root filesystem, network and PID limit, with evidence and remediation per check.
