@@ -16,6 +16,7 @@ versioned binary release has been published yet.
 - Schema-validated containment report 0.1.0 JSON and optional Markdown summary.
 - Explicit authorization gate (`--authorized` or `CAGEPROOF_AUTHORIZED=1`) before contacting Docker, with documented exit codes 0/1/2/3.
 - Cross-platform CI on Linux x64, Linux ARM64, macOS Intel and Windows; live Docker tests and CLI end-to-end gate on Linux x64/ARM64; checksummed archives for six targets; nightly Apple silicon workflow and manual release workflow.
+- Seed corpus and fuzz target for strict policy parsing (`FuzzParse`).
 
 ### Changed
 
