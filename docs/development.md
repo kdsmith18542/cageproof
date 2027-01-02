@@ -10,7 +10,8 @@
 | `internal/runner` | Run orchestration and deterministic report ID generation |
 | `internal/runtime/docker` | Docker adapters for the test fixture and for existing containers, and opt-in `live`-tagged tests |
 | `internal/trials` | The 12 read-only containment checks |
-| `internal/report` | Report 0.1.0 JSON and Markdown rendering |
+| `internal/report` | Strict report decoding, report 0.1.0 JSON and Markdown rendering |
+| `internal/diff` | Deterministic baseline vs current report comparison |
 | `action.yml`, `scripts/action.sh` | GitHub Action and its steps |
 | `schemas`, `examples` | Embedded JSON schemas and public examples |
 | `docs` | Checks, security design and this guide |

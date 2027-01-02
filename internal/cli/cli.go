@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kdsmith18542/cageproof/internal/diff"
 	"github.com/kdsmith18542/cageproof/internal/policy"
 	"github.com/kdsmith18542/cageproof/internal/report"
 	"github.com/kdsmith18542/cageproof/internal/runner"
@@ -87,6 +88,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, options O
 		return ExitPass
 	case "validate":
 		return runValidate(args[1:], stdout, stderr)
+	case "diff":
+		return runDiff(args[1:], stdout, stderr)
 	case "test":
 		return runTest(ctx, args[1:], stdout, stderr, options)
 	case "inspect":
@@ -105,6 +108,7 @@ Usage:
   cageproof test --policy <file> [--target docker] --authorized [--output <file>]
   cageproof inspect --authorized [--name <name>] [--output <file>] <container>...
   cageproof validate --policy <file>
+  cageproof diff --baseline <file> --current <file> [--output <file>]
   cageproof version
   cageproof help
 
@@ -114,6 +118,8 @@ Commands:
   inspect    Run the same checks on containers that are already running, without
              changing them, and emit the same kind of report.
   validate   Strictly validate a policy YAML file and print its SHA-256 digest.
+  diff       Compare a baseline report with a current report, showing changed
+             digests, status changes, regressions, resolved trials and skips.
   version    Print the CageProof version.
 
 Authorization:
@@ -122,12 +128,13 @@ Authorization:
   CageProof refuses to contact Docker without that confirmation.
 
 Exit codes:
-  0  Completed with no failed or errored trials (passes and skips only)
-  1  One or more containment trials failed
-  2  Invalid command, flags, policy, missing authorization, or output error
+  0  Completed with no failed or errored trials (passes and skips only), or
+     a baseline diff found no regression
+  1  One or more containment trials failed, or a baseline diff found a regression
+  2  Invalid command, flags, policy, report input, missing authorization, or output error
   3  Harness, runtime, cleanup, or trial error (not a containment failure)
 
-Run "cageproof <command> --help" for the flags of test, inspect, and validate.
+Run "cageproof <command> --help" for the flags of test, inspect, validate, and diff.
 `)
 }
 
@@ -165,6 +172,83 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "policy %s is valid\ndigest: %s\n", loaded.Name, digest)
 	return ExitPass
+}
+
+func runDiff(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("diff", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	baselinePath := flags.String("baseline", "", "path to the baseline report JSON")
+	currentPath := flags.String("current", "", "path to the current report JSON")
+	output := flags.String("output", "-", "diff output path, or - for stdout")
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: cageproof diff --baseline <file> --current <file> [--output <file>]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return ExitPass
+		}
+		return ExitConfiguration
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "cageproof diff: unexpected positional arguments")
+		return ExitConfiguration
+	}
+	switch {
+	case strings.TrimSpace(*baselinePath) == "":
+		fmt.Fprintln(stderr, "cageproof diff: --baseline is required")
+		return ExitConfiguration
+	case strings.TrimSpace(*currentPath) == "":
+		fmt.Fprintln(stderr, "cageproof diff: --current is required")
+		return ExitConfiguration
+	case *output == "":
+		fmt.Fprintln(stderr, "cageproof diff: --output cannot be empty")
+		return ExitConfiguration
+	case *output != "-" && (samePath(*output, *baselinePath) || samePath(*output, *currentPath)):
+		fmt.Fprintln(stderr, "cageproof diff: --output must not overwrite the baseline or current report")
+		return ExitConfiguration
+	}
+	baseline, err := loadReportFile(*baselinePath)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof diff: baseline: %v\n", err)
+		return ExitConfiguration
+	}
+	current, err := loadReportFile(*currentPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof diff: current: %v\n", err)
+		return ExitConfiguration
+	}
+	comparison, err := diff.Compare(baseline, current)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof diff: %v\n", err)
+		return ExitConfiguration
+	}
+	rendered := []byte(diff.Render(comparison))
+	if *output == "-" {
+		if _, err := stdout.Write(rendered); err != nil {
+			fmt.Fprintf(stderr, "cageproof diff: write diff to stdout: %v\n", err)
+			return ExitConfiguration
+		}
+	} else if err := writeFile(*output, rendered); err != nil {
+		fmt.Fprintf(stderr, "cageproof diff: write diff: %v\n", err)
+		return ExitConfiguration
+	}
+	if comparison.HasRegressions() {
+		return ExitTrialFailure
+	}
+	return ExitPass
+}
+
+func loadReportFile(path string) (*report.Report, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read report: %w", err)
+	}
+	decoded, err := report.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	return decoded, nil
 }
 
 // runFlags are the flags test and inspect share.

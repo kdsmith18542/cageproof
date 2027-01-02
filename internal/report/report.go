@@ -50,6 +50,15 @@ type Report struct {
 	Summary       Summary         `json:"summary"`
 	Trials        []trials.Result `json:"trials"`
 	Limitations   []string        `json:"limitations"`
+	Signature     *Signature      `json:"signature,omitempty"`
+}
+
+// Signature is the optional report signature block reserved by schema 0.1.0.
+type Signature struct {
+	Scheme       string `json:"scheme"`
+	SignatureB64 string `json:"signature_b64"`
+	KeyID        string `json:"key_id,omitempty"`
+	SignedAt     string `json:"signed_at,omitempty"`
 }
 
 type Generator struct {
@@ -280,6 +289,34 @@ func reportJSONSchema() (*jsonschema.Schema, error) {
 		compiledSchema, schemaErr = compiler.Compile(reportSchema)
 	})
 	return compiledSchema, schemaErr
+}
+
+// Decode strictly decodes and validates a single report JSON document.
+// Unknown fields, trailing documents and schema violations are rejected.
+func Decode(reader io.Reader) (*Report, error) {
+	if reader == nil {
+		return nil, errors.New("decode report: nil reader")
+	}
+	decoder := json.NewDecoder(reader)
+	decoder.DisallowUnknownFields()
+	var decoded Report
+	if err := decoder.Decode(&decoded); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, errors.New("decode report: document is empty")
+		}
+		return nil, fmt.Errorf("decode report: %w", err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return nil, errors.New("decode report: expected a single JSON document")
+		}
+		return nil, fmt.Errorf("decode report: %w", err)
+	}
+	if err := decoded.Validate(); err != nil {
+		return nil, err
+	}
+	return &decoded, nil
 }
 
 // Encode writes a validated report as indented JSON.
