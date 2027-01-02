@@ -298,6 +298,32 @@ func TestMarkdownShowsSettingsAsText(t *testing.T) {
 	}
 }
 
+func TestMarkdownShowsMetadataAndRemediationAsText(t *testing.T) {
+	built := goodReport(t)
+	built.Generator.Version = "0.1.0\n## Injected"
+	built.Target.RuntimeVersion = "28.5.2\r\n## Injected"
+	built.Policy.Name = "policy <name>"
+	built.Trials[0].Status = trials.StatusFail
+	built.Trials[0].Remediation = "Set `Safe` <now>\n## Injected"
+	built.Limitations[0] = "Scope *limited*\n## Injected"
+
+	markdown := Markdown(built)
+	if got := strings.Count(markdown, "\n## Injected"); got != 0 {
+		t.Errorf("Markdown() has %d injected headings\n%s", got, markdown)
+	}
+	for _, want := range []string{
+		"- **Generator:** cageproof 0.1.0 ## Injected\n",
+		"- **Target:** agent-sandbox-template (`docker` 28.5.2 ## Injected)\n",
+		"- **Policy:** policy &lt;name&gt; (`" + built.Policy.Digest + "`)\n",
+		"  - Remediation: Set \\`Safe\\` &lt;now&gt; ## Injected\n",
+		"- Scope \\*limited\\* ## Injected\n",
+	} {
+		if !strings.Contains(markdown, want) {
+			t.Errorf("Markdown() missing %q\n%s", want, markdown)
+		}
+	}
+}
+
 func TestNewReportID(t *testing.T) {
 	input := make([]byte, 32)
 	for i := range input {

@@ -15,13 +15,13 @@ func Markdown(report *Report) string {
 	fmt.Fprintln(&out)
 	fmt.Fprintf(&out, "- **Report ID:** `%s`\n", report.ReportID)
 	fmt.Fprintf(&out, "- **Generated:** %s\n", report.GeneratedAt)
-	fmt.Fprintf(&out, "- **Generator:** %s %s\n", report.Generator.Name, report.Generator.Version)
-	fmt.Fprintf(&out, "- **Target:** %s (`%s`", report.Target.Name, report.Target.Runtime)
+	fmt.Fprintf(&out, "- **Generator:** %s %s\n", markdownText(report.Generator.Name), markdownText(report.Generator.Version))
+	fmt.Fprintf(&out, "- **Target:** %s (`%s`", markdownText(report.Target.Name), report.Target.Runtime)
 	if report.Target.RuntimeVersion != "" {
-		fmt.Fprintf(&out, " %s", report.Target.RuntimeVersion)
+		fmt.Fprintf(&out, " %s", markdownText(report.Target.RuntimeVersion))
 	}
 	fmt.Fprintf(&out, ")\n- **Configuration digest:** `%s`\n", report.Target.ConfigurationDigest)
-	fmt.Fprintf(&out, "- **Policy:** %s (`%s`)\n", report.Policy.Name, report.Policy.Digest)
+	fmt.Fprintf(&out, "- **Policy:** %s (`%s`)\n", markdownText(report.Policy.Name), report.Policy.Digest)
 	fmt.Fprintln(&out)
 
 	fmt.Fprintln(&out, "## Result")
@@ -56,7 +56,7 @@ func Markdown(report *Report) string {
 		for _, result := range failed {
 			fmt.Fprintf(&out, "- **%s** (`%s`): %s\n", markdownText(result.Title), result.ID, markdownText(result.Observation))
 			if result.Remediation != "" {
-				fmt.Fprintf(&out, "  - Remediation: %s\n", result.Remediation)
+				fmt.Fprintf(&out, "  - Remediation: %s\n", markdownText(result.Remediation))
 			}
 			fmt.Fprintf(&out, "  - Evidence: %s\n", markdownCodeList(result.Evidence))
 		}
@@ -66,7 +66,7 @@ func Markdown(report *Report) string {
 	fmt.Fprintln(&out, "## Limitations")
 	fmt.Fprintln(&out)
 	for _, limitation := range report.Limitations {
-		fmt.Fprintf(&out, "- %s\n", limitation)
+		fmt.Fprintf(&out, "- %s\n", markdownText(limitation))
 	}
 	return out.String()
 }
