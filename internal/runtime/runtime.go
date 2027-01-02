@@ -36,6 +36,9 @@ type Request struct {
 	SandboxCount int
 	// Containers names existing containers to inspect instead of a fixture.
 	Containers []string
+	// ComposeProject selects running containers labeled with this Docker
+	// Compose project instead of naming containers directly.
+	ComposeProject string
 }
 
 // Observation is the normalized, secret-free view of a prepared fixture.

@@ -61,6 +61,20 @@ running when the Action starts and use the settings you deploy with.
 [`examples/sandbox.compose.yaml`](../examples/sandbox.compose.yaml) is a
 sandbox that passes every check.
 
+For `inspect`, you can pass `compose-file` with a Compose file on the runner
+instead of `containers`. The Action resolves the project name from
+`COMPOSE_PROJECT_NAME`, the file's top-level `name`, or the normalized directory
+name, then selects the running containers with that Compose project label. It
+does not start Compose services. Use `containers` when the running project name
+differs or the file is not available.
+
+```yaml
+      - uses: kdsmith18542/cageproof@COMMIT_SHA
+        with:
+          authorized: true
+          compose-file: compose.yaml
+```
+
 If this is a required status check, remove the `paths` filter. GitHub leaves a
 required check pending when a path filter skips its workflow.
 
@@ -120,7 +134,8 @@ The Action builds CageProof from the commit you choose.
 |---|---|---|
 | `authorized` | none, required | `true` confirms that you own the Docker environment or have permission to test it. With any other value the Action fails before it contacts Docker |
 | `command` | `inspect` | `inspect` or `test` |
-| `containers` | none | Names or IDs of running containers, separated by spaces or new lines. Required for `inspect` |
+| `containers` | none | Names or IDs of running containers, separated by spaces or new lines. Required for `inspect` unless `compose-file` is set; cannot be combined with `compose-file` |
+| `compose-file` | none | Path to a Compose file on the runner. For `inspect`, selects running containers in that Compose project instead of `containers` |
 | `name` | `existing-containers` | Target name in an `inspect` report |
 | `policy` | none | Path to the policy file, relative to the workspace. Required for `test` |
 | `timeout` | `2m` | Time limit for the checks |
@@ -167,6 +182,7 @@ To read the outputs after a failure, give the step an `id` and use
 
 - The Action checks only the containers you name. A pull request can also change the workflow or what it starts, so review changes to those files.
 - A baseline report must be on the runner before the Action runs. It is compared by trial status and metadata only; see [Baseline diff](diff.md).
+- `compose-file` only resolves the Compose project name to select running containers; the Action does not run Docker Compose or alter containers.
 - It checks the sandbox that the workflow starts. Settings that differ in production are not covered.
 - The Action installs the Go version CageProof needs, and that version stays on the `PATH` for later steps in the job. If the job builds Go code, set up Go again afterwards or use a separate job.
 - GitHub Enterprise Server is not supported.

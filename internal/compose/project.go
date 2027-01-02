@@ -1,0 +1,81 @@
+// Package compose resolves Docker Compose project names so inspect can select
+// running containers by their Compose project label.
+package compose
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+var projectNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,127}$`)
+
+// ValidProjectName reports whether name is a valid Docker Compose project name.
+func ValidProjectName(name string) bool {
+	return projectNamePattern.MatchString(name)
+}
+
+// ProjectName resolves the Compose project name for a Compose file. The
+// precedence follows Docker Compose: environmentName (COMPOSE_PROJECT_NAME),
+// the file's top-level name, then the normalized parent directory name.
+func ProjectName(filePath, environmentName string) (string, error) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return "", fmt.Errorf("read compose file: %w", err)
+	}
+	var document struct {
+		Name string `yaml:"name"`
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	if err := decoder.Decode(&document); err != nil {
+		if errors.Is(err, io.EOF) {
+			return "", errors.New("compose file is empty")
+		}
+		return "", fmt.Errorf("parse compose file: %w", err)
+	}
+	if value := strings.TrimSpace(environmentName); value != "" {
+		if !ValidProjectName(value) {
+			return "", fmt.Errorf("COMPOSE_PROJECT_NAME %q is not a valid Compose project name", value)
+		}
+		return value, nil
+	}
+	if value := strings.TrimSpace(document.Name); value != "" {
+		if !ValidProjectName(value) {
+			return "", fmt.Errorf("compose project name %q is not valid", value)
+		}
+		return value, nil
+	}
+	absolute, err := filepath.Abs(filePath)
+	if err != nil {
+		return "", fmt.Errorf("resolve compose file path: %w", err)
+	}
+	directory := filepath.Base(filepath.Dir(absolute))
+	name := NormalizeProjectName(directory)
+	if !ValidProjectName(name) {
+		return "", fmt.Errorf("cannot derive a valid Compose project name from directory %q; use --compose-project", directory)
+	}
+	return name, nil
+}
+
+// NormalizeProjectName converts a directory name to Docker Compose's lowercase
+// project-name alphabet by dropping unsupported characters.
+func NormalizeProjectName(value string) string {
+	var out strings.Builder
+	for _, char := range strings.ToLower(value) {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9', char == '-', char == '_':
+			if out.Len() == 0 && (char == '-' || char == '_') {
+				continue
+			}
+			out.WriteRune(char)
+		}
+	}
+	return out.String()
+}

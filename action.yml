@@ -13,7 +13,10 @@ inputs:
     description: '"inspect" checks containers that are already running. "test" checks the image named in a policy file.'
     default: inspect
   containers:
-    description: Names or IDs of the running containers to inspect, separated by spaces or new lines. Required for inspect.
+    description: Names or IDs of the running containers to inspect, separated by spaces or new lines. Required for inspect unless compose-file is set.
+    default: ""
+  compose-file:
+    description: Path to a Compose file on the runner. For inspect, selects running containers in that Compose project instead of containers.
     default: ""
   name:
     description: Target name recorded in an inspect report.
@@ -68,6 +71,7 @@ runs:
         CAGEPROOF_INPUT_AUTHORIZED: ${{ inputs.authorized }}
         CAGEPROOF_INPUT_COMMAND: ${{ inputs.command }}
         CAGEPROOF_INPUT_CONTAINERS: ${{ inputs.containers }}
+        CAGEPROOF_INPUT_COMPOSE_FILE: ${{ inputs.compose-file }}
         CAGEPROOF_INPUT_NAME: ${{ inputs.name }}
         CAGEPROOF_INPUT_POLICY: ${{ inputs.policy }}
         CAGEPROOF_INPUT_TIMEOUT: ${{ inputs.timeout }}
@@ -86,6 +90,7 @@ runs:
         CAGEPROOF_INPUT_AUTHORIZED: ${{ inputs.authorized }}
         CAGEPROOF_INPUT_COMMAND: ${{ inputs.command }}
         CAGEPROOF_INPUT_CONTAINERS: ${{ inputs.containers }}
+        CAGEPROOF_INPUT_COMPOSE_FILE: ${{ inputs.compose-file }}
         CAGEPROOF_INPUT_NAME: ${{ inputs.name }}
         CAGEPROOF_INPUT_POLICY: ${{ inputs.policy }}
         CAGEPROOF_INPUT_TIMEOUT: ${{ inputs.timeout }}

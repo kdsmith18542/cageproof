@@ -13,6 +13,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 
+	"github.com/kdsmith18542/cageproof/internal/compose"
 	"github.com/kdsmith18542/cageproof/internal/runtime"
 )
 
@@ -22,6 +23,7 @@ var errNotRunning = errors.New("container is not running")
 // None of them changes a container, network, or image.
 type readOnlyClient interface {
 	ServerVersion(context.Context, client.ServerVersionOptions) (client.ServerVersionResult, error)
+	ContainerList(context.Context, client.ContainerListOptions) (client.ContainerListResult, error)
 	ContainerInspect(context.Context, string, client.ContainerInspectOptions) (client.ContainerInspectResult, error)
 	NetworkInspect(context.Context, string, client.NetworkInspectOptions) (client.NetworkInspectResult, error)
 	Close() error
@@ -50,17 +52,42 @@ func (i *Inspector) Prepare(ctx context.Context, req runtime.Request) (runtime.O
 	if i == nil || i.cli == nil {
 		return obs, errors.New("docker inspector is not initialized")
 	}
-	if len(req.Containers) == 0 {
-		return obs, errors.New("at least one container is required")
+	if len(req.Containers) == 0 && strings.TrimSpace(req.ComposeProject) == "" {
+		return obs, errors.New("at least one container or Compose project is required")
+	}
+	if len(req.Containers) > 0 && strings.TrimSpace(req.ComposeProject) != "" {
+		return obs, errors.New("containers and Compose project cannot be combined")
 	}
 	version, err := linuxServerVersion(ctx, i.cli)
 	if err != nil {
 		return obs, err
 	}
 	obs = runtime.Observation{Runtime: runtimeName, RuntimeVersion: version}
-	seen := make(map[string]string, len(req.Containers))
+	requestedContainers := append([]string(nil), req.Containers...)
+	if project := strings.TrimSpace(req.ComposeProject); project != "" {
+		if !compose.ValidProjectName(project) {
+			return obs, fmt.Errorf("invalid Compose project name %q", project)
+		}
+		listed, err := i.cli.ContainerList(ctx, client.ContainerListOptions{
+			Filters: make(client.Filters).Add("label", "com.docker.compose.project="+project),
+		})
+		if err != nil {
+			return obs, fmt.Errorf("list Compose project %q containers: %w", project, err)
+		}
+		for _, item := range listed.Items {
+			if item.ID == "" {
+				return obs, fmt.Errorf("Compose project %q returned a container with no ID", project)
+			}
+			requestedContainers = append(requestedContainers, item.ID)
+		}
+		if len(requestedContainers) == 0 {
+			return obs, fmt.Errorf("no running containers found for Compose project %q", project)
+		}
+		sort.Strings(requestedContainers)
+	}
+	seen := make(map[string]string, len(requestedContainers))
 	var images []string
-	for _, requested := range req.Containers {
+	for _, requested := range requestedContainers {
 		inspect, err := i.cli.ContainerInspect(ctx, requested, client.ContainerInspectOptions{})
 		if err != nil {
 			return obs, fmt.Errorf("inspect container %q: %w", requested, err)

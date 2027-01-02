@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/kdsmith18542/cageproof/internal/policy"
@@ -35,9 +36,10 @@ type Config struct {
 	Now              time.Time
 	CleanupTimeout   time.Duration
 
-	// TargetName and Containers are used by Inspect only.
-	TargetName string
-	Containers []string
+	// TargetName, Containers and ComposeProject are used by Inspect only.
+	TargetName     string
+	Containers     []string
+	ComposeProject string
 }
 
 // NewRunID returns 16 random bytes as lowercase hex for unique fixture names.
@@ -103,8 +105,11 @@ func Inspect(ctx context.Context, cfg Config) (*report.Report, error) {
 	if cfg.Policy != nil {
 		return nil, errors.New("inspect: a policy does not apply to existing containers")
 	}
-	if len(cfg.Containers) == 0 {
-		return nil, errors.New("inspect: at least one container is required")
+	if len(cfg.Containers) == 0 && strings.TrimSpace(cfg.ComposeProject) == "" {
+		return nil, errors.New("inspect: at least one container or Compose project is required")
+	}
+	if len(cfg.Containers) > 0 && strings.TrimSpace(cfg.ComposeProject) != "" {
+		return nil, errors.New("inspect: containers and Compose project are mutually exclusive")
 	}
 	if cfg.TargetName == "" {
 		return nil, errors.New("inspect: target name is required")
@@ -113,8 +118,9 @@ func Inspect(ctx context.Context, cfg Config) (*report.Report, error) {
 		return nil, err
 	}
 	obs, results, err := observe(ctx, cfg, runtime.Request{
-		TargetName: cfg.TargetName,
-		Containers: append([]string(nil), cfg.Containers...),
+		TargetName:     cfg.TargetName,
+		Containers:     append([]string(nil), cfg.Containers...),
+		ComposeProject: strings.TrimSpace(cfg.ComposeProject),
 	})
 	if err != nil {
 		return nil, err

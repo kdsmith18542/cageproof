@@ -39,7 +39,7 @@ data exchange or escapes.
 ## Limitations
 
 - `cageproof test` runs an image under CageProof's own container settings, so a pass says nothing about how the image is run elsewhere. Use `cageproof inspect` for that.
-- `cageproof inspect` covers only the running containers you name, as they are configured at that moment. It does not read Compose files, Kubernetes manifests or other sandbox definitions.
+- `cageproof inspect` covers only running containers, as they are configured at that moment. It can select a Compose project by file or project name, but does not start or manage Compose services, inspect Compose-only settings, or read Kubernetes manifests or other sandbox definitions.
 - Some settings are outside the checks. See [what the checks do not cover](docs/trials.md#not-covered).
 - The checks are structural and read-only. A pass is not proof that a sandbox cannot be escaped.
 - Reports are unsigned by default and can be edited after they are written. Optional Ed25519 signing verifies integrity and key possession only when consumers supply a trusted public key.
@@ -68,11 +68,20 @@ Name one or more running containers, by name or ID. Flags come first.
   my-agent-1 my-agent-2
 ```
 
-To check every running container in a Compose project:
+To check every running container in a Compose project, select the project by
+Compose file or explicit project name:
 
 ```sh
-./bin/cageproof inspect --authorized $(docker compose ps -q)
+./bin/cageproof inspect --authorized --compose-file compose.yaml
+./bin/cageproof inspect --authorized --compose-project myproject
 ```
+
+`--compose-file` resolves the project name from `COMPOSE_PROJECT_NAME`, the
+Compose file's top-level `name`, or the normalized directory name. Compose
+selectors cannot be combined with container arguments, and they select only
+running containers carrying the Compose project label; CageProof does not start
+services. You can also pass container IDs directly, for example
+`$(docker compose ps -q)`.
 
 If any named container is missing or stopped, the command exits with code 3 and
 writes no report. `--name` sets the target name in the report. Reports can
@@ -104,9 +113,8 @@ docker compose -f examples/sandbox.compose.yaml \
 
 ./bin/cageproof inspect \
   --authorized \
-  --output reports/weak-report.json \
-  $(docker compose -f examples/sandbox.compose.yaml \
-    -f examples/misconfigured.compose.yaml ps --all --quiet)
+  --compose-file examples/sandbox.compose.yaml \
+  --output reports/weak-report.json
 
 docker compose -f examples/sandbox.compose.yaml \
   -f examples/misconfigured.compose.yaml down
