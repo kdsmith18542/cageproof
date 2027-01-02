@@ -82,6 +82,22 @@ least one limitation, the expected generator version and the example policy
 digest `cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b`.
 Linux x64 and Linux ARM64 must produce identical `cases.json`.
 
+## Private notes
+
+Interview notes, feedback, contact details and other material that should not
+be public belong in `docs/private/`. That folder is ignored by git via
+`/docs/private/` in `.gitignore` and is not part of the repository, CI or any
+build. Never put real credentials, tokens or customer data in tracked files or
+tests.
+
+## Pull requests
+
+`main` is protected. Work on a branch and open a pull request; do not push
+directly to `main`. Required checks are `Go checks` and `Docker live checks`,
+and they must pass against the current `main`. Conversations must be resolved
+and the history must stay linear (squash or rebase merge; no merge commits).
+Force pushes and branch deletion are blocked, including for administrators.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main` and pull requests:

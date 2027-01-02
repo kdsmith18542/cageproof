@@ -25,7 +25,9 @@ tmp/
 .tmp/
 
 
-# Local notes
-/.local-notes/
+# Private local notes and customer evidence (never committed)
+/docs/private/
+
+# Local agent instructions
 /AGENTS.md
 /CLAUDE.md
