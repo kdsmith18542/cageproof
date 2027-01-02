@@ -32,6 +32,7 @@ versioned binary release has been published yet.
 - `isolation.non-root` passed user IDs written as `+0`.
 - `isolation.no-new-privileges` passed when the option was set and then switched off again.
 - `egress.network-isolation` failed containers with networking disabled (`--network none`).
+- `isolation.security-profiles` now rejects containers configured with `systempaths=unconfined` in `HostConfig.SecurityOpt`.
 
 ### Limitations in this release
 
