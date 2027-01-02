@@ -15,13 +15,28 @@ import (
 
 // fakeClient serves canned inspections through the read-only interface.
 type fakeClient struct {
-	os         string
-	containers map[string]container.InspectResponse
-	networkErr error
+	os              string
+	containers      map[string]container.InspectResponse
+	networkErr      error
+	listed          []string
+	listErr         error
+	lastListOptions client.ContainerListOptions
 }
 
 func (f *fakeClient) ServerVersion(context.Context, client.ServerVersionOptions) (client.ServerVersionResult, error) {
 	return client.ServerVersionResult{Version: "29.10.2", Os: f.os}, nil
+}
+
+func (f *fakeClient) ContainerList(_ context.Context, options client.ContainerListOptions) (client.ContainerListResult, error) {
+	f.lastListOptions = options
+	if f.listErr != nil {
+		return client.ContainerListResult{}, f.listErr
+	}
+	items := make([]container.Summary, 0, len(f.listed))
+	for _, id := range f.listed {
+		items = append(items, container.Summary{ID: id})
+	}
+	return client.ContainerListResult{Items: items}, nil
 }
 
 func (f *fakeClient) ContainerInspect(_ context.Context, name string, _ client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
@@ -106,6 +121,54 @@ func TestInspectorReadsSettingsOutsideTheFixture(t *testing.T) {
 	}
 	if _, err := runtime.ComputeConfigurationDigest(obs); err != nil {
 		t.Errorf("ComputeConfigurationDigest() error = %v", err)
+	}
+}
+
+func TestInspectorSelectsComposeProjectContainers(t *testing.T) {
+	first := runningContainer("id-1", "web", testImageID)
+	second := runningContainer("id-2", "worker", testImageID)
+	client := &fakeClient{
+		os: "linux", containers: map[string]container.InspectResponse{"id-1": first, "id-2": second},
+		listed: []string{"id-2", "id-1"},
+	}
+	inspector := &Inspector{cli: client}
+	obs, err := inspector.Prepare(t.Context(), runtime.Request{ComposeProject: "sandbox"})
+	if err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	if len(obs.Sandboxes) != 2 || obs.Sandboxes[0].Name != "web" || obs.Sandboxes[1].Name != "worker" {
+		t.Fatalf("unexpected sandboxes: %+v", obs.Sandboxes)
+	}
+	values := client.lastListOptions.Filters["label"]
+	if !values["com.docker.compose.project=sandbox"] {
+		t.Fatalf("ContainerList label filters = %v, want compose project filter", values)
+	}
+}
+
+func TestInspectorComposeProjectFailsClosed(t *testing.T) {
+	containers := map[string]container.InspectResponse{"id-1": runningContainer("id-1", "web", testImageID)}
+	tests := map[string]struct {
+		client  *fakeClient
+		request runtime.Request
+		want    string
+	}{
+		"no containers": {&fakeClient{os: "linux", containers: containers}, runtime.Request{ComposeProject: "sandbox"}, "no running containers found"},
+		"list error": {&fakeClient{os: "linux", containers: containers, listErr: errors.New("daemon refused")},
+			runtime.Request{ComposeProject: "sandbox"}, "list Compose project"},
+		"invalid project": {&fakeClient{os: "linux", containers: containers},
+			runtime.Request{ComposeProject: "Bad Name"}, "invalid Compose project name"},
+		"combined selector": {&fakeClient{os: "linux", containers: containers},
+			runtime.Request{ComposeProject: "sandbox", Containers: []string{"web"}}, "cannot be combined"},
+		"empty container id": {&fakeClient{os: "linux", containers: containers, listed: []string{""}},
+			runtime.Request{ComposeProject: "sandbox"}, "no ID"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := (&Inspector{cli: test.client}).Prepare(t.Context(), test.request)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Prepare() error = %v, want %q", err, test.want)
+			}
+		})
 	}
 }
 

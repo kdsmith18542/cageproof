@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kdsmith18542/cageproof/internal/compose"
 	"github.com/kdsmith18542/cageproof/internal/diff"
 	"github.com/kdsmith18542/cageproof/internal/policy"
 	"github.com/kdsmith18542/cageproof/internal/report"
@@ -112,7 +113,7 @@ func printUsage(writer io.Writer) {
 
 Usage:
   cageproof test --policy <file> [--target docker] --authorized [--output <file>] [--signing-key <file>]
-  cageproof inspect --authorized [--name <name>] [--output <file>] [--signing-key <file>] <container>...
+  cageproof inspect --authorized [--name <name>] [--compose-file <file> | --compose-project <name>] [--output <file>] [--signing-key <file>] <container>...
   cageproof validate --policy <file>
   cageproof diff --baseline <file> --current <file> [--output <file>]
   cageproof keygen --private-key <file> --public-key <file>
@@ -484,10 +485,12 @@ func runInspect(ctx context.Context, args []string, stdout, stderr io.Writer, op
 	flags := flag.NewFlagSet("inspect", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	name := flags.String("name", "existing-containers", "target name recorded in the report")
+	composeFile := flags.String("compose-file", "", "inspect running containers in the Compose project described by this file")
+	composeProjectFlag := flags.String("compose-project", "", "inspect running containers in this Docker Compose project")
 	shared := addRunFlags(flags)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: cageproof inspect --authorized [--name <name>] [--target docker] [--output <file>] [--summary <file>] [--timeout 2m] [--signing-key <file>] <container>...")
-		fmt.Fprintln(stderr, "Containers are names or IDs of running containers. Flags come first.")
+		fmt.Fprintln(stderr, "Usage: cageproof inspect --authorized [--name <name>] [--compose-file <file> | --compose-project <name>] [--target docker] [--output <file>] [--summary <file>] [--timeout 2m] [--signing-key <file>] <container>...")
+		fmt.Fprintln(stderr, "Containers are names or IDs of running containers, or select a Compose project. Flags come first.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -504,9 +507,35 @@ func runInspect(ctx context.Context, args []string, stdout, stderr io.Writer, op
 		fmt.Fprintln(stderr, "cageproof inspect: --name must be 1-80 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit")
 		return ExitConfiguration
 	}
-	if flags.NArg() == 0 {
-		fmt.Fprintln(stderr, "cageproof inspect: name at least one running container")
+	composeFileValue := strings.TrimSpace(*composeFile)
+	composeProjectValue := strings.TrimSpace(*composeProjectFlag)
+	if composeFileValue != "" && composeProjectValue != "" {
+		fmt.Fprintln(stderr, "cageproof inspect: use either --compose-file or --compose-project, not both")
 		return ExitConfiguration
+	}
+	composeSelected := composeFileValue != "" || composeProjectValue != ""
+	if composeSelected && flags.NArg() > 0 {
+		fmt.Fprintln(stderr, "cageproof inspect: container arguments cannot be combined with --compose-file or --compose-project")
+		return ExitConfiguration
+	}
+	if !composeSelected && flags.NArg() == 0 {
+		fmt.Fprintln(stderr, "cageproof inspect: name at least one running container or select a Compose project")
+		return ExitConfiguration
+	}
+	var composeProject string
+	if composeFileValue != "" {
+		resolved, err := compose.ProjectName(composeFileValue, os.Getenv("COMPOSE_PROJECT_NAME"))
+		if err != nil {
+			fmt.Fprintf(stderr, "cageproof inspect: %v\n", err)
+			return ExitConfiguration
+		}
+		composeProject = resolved
+	} else if composeProjectValue != "" {
+		if !compose.ValidProjectName(composeProjectValue) {
+			fmt.Fprintln(stderr, "cageproof inspect: --compose-project must be a valid Compose project name (lowercase letters, digits, dashes, underscores; starting with a letter or digit)")
+			return ExitConfiguration
+		}
+		composeProject = composeProjectValue
 	}
 	for _, container := range flags.Args() {
 		if strings.HasPrefix(container, "-") {
@@ -522,7 +551,9 @@ func runInspect(ctx context.Context, args []string, stdout, stderr io.Writer, op
 		fmt.Fprintf(stderr, "cageproof inspect: %v\n", err)
 		return ExitConfiguration
 	}
-	return execute(ctx, shared, runner.Config{TargetName: *name, Containers: flags.Args()}, options.NewInspector, runner.Inspect, stdout, stderr, options)
+	return execute(ctx, shared, runner.Config{
+		TargetName: *name, Containers: flags.Args(), ComposeProject: composeProject,
+	}, options.NewInspector, runner.Inspect, stdout, stderr, options)
 }
 
 // execute runs a validated, authorized command and writes its report.

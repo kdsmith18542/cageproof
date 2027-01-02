@@ -261,6 +261,24 @@ func TestNewRunID(t *testing.T) {
 	}
 }
 
+func TestInspectAcceptsComposeProject(t *testing.T) {
+	provider := &fakeProvider{obs: baselineObservation()}
+	cfg := Config{
+		Provider: provider, TargetName: "agents", ComposeProject: "sandbox",
+		GeneratorVersion: "0.1.0-test", ReportID: strings.Repeat("c", 64),
+	}
+	built, err := Inspect(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("Inspect() error = %v", err)
+	}
+	if provider.lastRequest.ComposeProject != "sandbox" || len(provider.lastRequest.Containers) != 0 {
+		t.Fatalf("unexpected inspect request: %+v", provider.lastRequest)
+	}
+	if built.Target.Name != "agents" || provider.closeCalls != 1 {
+		t.Fatalf("unexpected report/close: %+v close=%d", built.Target, provider.closeCalls)
+	}
+}
+
 func TestInspectValidatesConfigurationBeforePreparing(t *testing.T) {
 	valid := func(provider runtime.Provider) Config {
 		return Config{
@@ -277,6 +295,7 @@ func TestInspectValidatesConfigurationBeforePreparing(t *testing.T) {
 		"no containers":     func(c *Config) { c.Containers = nil },
 		"no target name":    func(c *Config) { c.TargetName = "" },
 		"invalid report id": func(c *Config) { c.ReportID = "bad" },
+		"both selectors":    func(c *Config) { c.Containers = []string{"web"}; c.ComposeProject = "sandbox" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			provider := &fakeProvider{obs: baselineObservation()}

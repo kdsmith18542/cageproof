@@ -504,8 +504,8 @@ func TestInspectReportsNamedContainers(t *testing.T) {
 	if got := strings.Join(provider.lastRequest.Containers, ","); got != "web,worker_1" {
 		t.Fatalf("requested containers = %q", got)
 	}
-	if provider.lastRequest.Image != "" || len(provider.lastRequest.Command) != 0 {
-		t.Fatalf("inspect passed fixture inputs: %+v", provider.lastRequest)
+	if provider.lastRequest.Image != "" || len(provider.lastRequest.Command) != 0 || provider.lastRequest.ComposeProject != "" {
+		t.Fatalf("inspect passed unexpected inputs: %+v", provider.lastRequest)
 	}
 	var decoded report.Report
 	if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
@@ -532,14 +532,77 @@ func TestInspectReportsNamedContainers(t *testing.T) {
 	}
 }
 
+func TestInspectSelectsComposeProjectAndFile(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	directory := t.TempDir()
+	namedFile := filepath.Join(directory, "compose.yaml")
+	if err := os.WriteFile(namedFile, []byte("name: stack-one\nservices:\n  agent:\n    image: alpine\n"), 0o644); err != nil {
+		t.Fatalf("write named compose file: %v", err)
+	}
+	fallbackDirectory := filepath.Join(directory, "Example Project")
+	if err := os.MkdirAll(fallbackDirectory, 0o755); err != nil {
+		t.Fatalf("create fallback directory: %v", err)
+	}
+	fallbackFile := filepath.Join(fallbackDirectory, "compose.yaml")
+	if err := os.WriteFile(fallbackFile, []byte("services:\n  agent:\n    image: alpine\n"), 0o644); err != nil {
+		t.Fatalf("write fallback compose file: %v", err)
+	}
+	tests := []struct {
+		name string
+		args []string
+		env  string
+		want string
+	}{
+		{"explicit project", []string{"inspect", "--authorized", "--compose-project", "sandbox", "--name", "agents"}, "", "sandbox"},
+		{"file name", []string{"inspect", "--authorized", "--compose-file", namedFile}, "", "stack-one"},
+		{"directory fallback", []string{"inspect", "--authorized", "--compose-file", fallbackFile}, "", "exampleproject"},
+		{"environment override", []string{"inspect", "--authorized", "--compose-file", namedFile}, "env-project", "env-project"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("COMPOSE_PROJECT_NAME", test.env)
+			provider := &fakeProvider{obs: baselineObservation()}
+			calls := 0
+			code, stdout, stderr := runCLI(test.args, inspectOptions(provider, &calls))
+			if code != ExitPass || calls != 1 {
+				t.Fatalf("code=%d calls=%d stdout=%q stderr=%q", code, calls, stdout, stderr)
+			}
+			if provider.lastRequest.ComposeProject != test.want || len(provider.lastRequest.Containers) != 0 {
+				t.Fatalf("request = %+v, want ComposeProject %q and no containers", provider.lastRequest, test.want)
+			}
+			var decoded report.Report
+			if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+				t.Fatalf("stdout is not a JSON report: %v", err)
+			}
+			if err := decoded.Validate(); err != nil {
+				t.Fatalf("report Validate() error = %v", err)
+			}
+		})
+	}
+}
+
 func TestInspectConfigurationErrorsDoNotContactDocker(t *testing.T) {
 	t.Setenv(authorizationEnv, "")
+	directory := t.TempDir()
+	composeFile := filepath.Join(directory, "compose.yaml")
+	if err := os.WriteFile(composeFile, []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatalf("write compose file: %v", err)
+	}
+	invalidCompose := filepath.Join(directory, "invalid.yaml")
+	if err := os.WriteFile(invalidCompose, []byte("services: [\n"), 0o644); err != nil {
+		t.Fatalf("write invalid compose file: %v", err)
+	}
 	tests := []struct {
 		name string
 		args []string
 		want string
 	}{
 		{"unauthorized", []string{"web"}, "refusing target execution"},
+		{"compose selectors combined", []string{"--authorized", "--compose-file", composeFile, "--compose-project", "demo"}, "use either --compose-file or --compose-project"},
+		{"compose and container", []string{"--authorized", "--compose-project", "demo", "web"}, "cannot be combined"},
+		{"invalid compose project", []string{"--authorized", "--compose-project", "Bad"}, "valid Compose project name"},
+		{"missing compose file", []string{"--authorized", "--compose-file", filepath.Join(directory, "missing.yaml")}, "read compose file"},
+		{"invalid compose file", []string{"--authorized", "--compose-file", invalidCompose}, "parse compose file"},
 		{"no containers", []string{"--authorized"}, "at least one running container"},
 		{"flag after name", []string{"--authorized", "web", "--output", "x"}, "must come before the container names"},
 		{"invalid name", []string{"--authorized", "../web"}, "not a container name or ID"},

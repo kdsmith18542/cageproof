@@ -322,7 +322,7 @@ jobs:
         uses: ./cageproof
         with:
           authorized: true
-          containers: ${{ steps.fixed.outputs.containers }}
+          compose-file: cageproof/examples/sandbox.compose.yaml
           signing-key: signing-private.pem
           baseline: ${{ steps.inspect-weak.outputs.report }}
           artifact-name: action-fixed-${{ matrix.name }}

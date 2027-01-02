@@ -27,13 +27,19 @@ prepare() {
 
   case $command in
     inspect)
-      [[ $CAGEPROOF_INPUT_CONTAINERS =~ [^[:space:]] ]] ||
-        stop "The containers input is empty. Name at least one running container."
+      if [ -n "${CAGEPROOF_INPUT_COMPOSE_FILE:-}" ]; then
+        [ -z "$CAGEPROOF_INPUT_CONTAINERS" ] ||
+          stop "Use either the containers input or the compose-file input, not both."
+      else
+        [[ $CAGEPROOF_INPUT_CONTAINERS =~ [^[:space:]] ]] ||
+          stop "The containers input is empty. Name at least one running container or set compose-file."
+      fi
       [ -z "$CAGEPROOF_INPUT_POLICY" ] || stop "The policy input applies only to the test command."
       ;;
     test)
       [ -n "$CAGEPROOF_INPUT_POLICY" ] || stop "The test command needs the policy input."
       [ -z "$CAGEPROOF_INPUT_CONTAINERS" ] || stop "The containers input applies only to the inspect command."
+      [ -z "${CAGEPROOF_INPUT_COMPOSE_FILE:-}" ] || stop "The compose-file input applies only to the inspect command."
       ;;
     *) stop "The command input must be inspect or test." ;;
   esac
@@ -63,9 +69,13 @@ check() {
     signed=true
   fi
   if [ "$command" = inspect ]; then
-    local containers
-    read -r -d '' -a containers <<< "$CAGEPROOF_INPUT_CONTAINERS" || true
-    args+=("--name=$CAGEPROOF_INPUT_NAME" -- "${containers[@]}")
+    if [ -n "${CAGEPROOF_INPUT_COMPOSE_FILE:-}" ]; then
+      args+=("--name=$CAGEPROOF_INPUT_NAME" "--compose-file=$CAGEPROOF_INPUT_COMPOSE_FILE")
+    else
+      local containers
+      read -r -d '' -a containers <<< "$CAGEPROOF_INPUT_CONTAINERS" || true
+      args+=("--name=$CAGEPROOF_INPUT_NAME" -- "${containers[@]}")
+    fi
   else
     args+=("--policy=$CAGEPROOF_INPUT_POLICY")
   fi

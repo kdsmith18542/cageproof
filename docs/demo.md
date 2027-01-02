@@ -20,10 +20,9 @@ docker compose -f examples/sandbox.compose.yaml \
 ```sh
 ./bin/cageproof inspect \
   --authorized \
+  --compose-file examples/sandbox.compose.yaml \
   --output reports/weak-report.json \
-  --summary reports/weak-summary.md \
-  $(docker compose -f examples/sandbox.compose.yaml \
-    -f examples/misconfigured.compose.yaml ps --all --quiet)
+  --summary reports/weak-summary.md
 ```
 
 The command exits with code `1`. Three checks fail:
@@ -47,9 +46,9 @@ docker compose -f examples/sandbox.compose.yaml up --detach --wait
 
 ./bin/cageproof inspect \
   --authorized \
+  --compose-file examples/sandbox.compose.yaml \
   --output reports/fixed-report.json \
-  --summary reports/fixed-summary.md \
-  $(docker compose -f examples/sandbox.compose.yaml ps --all --quiet)
+  --summary reports/fixed-summary.md
 ```
 
 The fixed inspect exits with code `0`; all 13 checks pass. You can then compare
