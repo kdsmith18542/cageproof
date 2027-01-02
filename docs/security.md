@@ -27,10 +27,11 @@ CageProof has not had an independent security review.
 - **Report contents:** reports can include container names, users, network names, devices and mount paths. Environment variables, labels and commands of existing containers are not included, and an inline seccomp profile is replaced by its digest.
 - **GitHub Action:** the Action passes inputs to CageProof as data, never as shell code, and stops the runner from reading workflow commands in CageProof's output. It uses no secrets and needs no token permissions. See [GitHub Action](github-action.md#security).
 - **Cleanup:** `test` removes only the containers and network it created, including after a failed run. A cleanup failure exits with code 3.
-- **Report validation:** each report is validated against the embedded schema before it is written.
+- **Report validation:** each report is validated against the embedded schema before it is written and when decoded by `diff` or `verify`.
+- **Report signing:** optional Ed25519 signatures cover report content and signature metadata; private keys are read only from a local file passed to `--signing-key` and are never written into reports or logs. See [Report signing](signing.md).
 
 ## Trust assumptions
 
 - The Docker daemon, container runtime and host kernel are trusted. CageProof does not protect against vulnerabilities in them.
 - Docker connection settings such as `DOCKER_HOST` are honored, so CageProof can act on a remote daemon if the environment points to one.
-- Reports are unsigned and can be edited after they are written.
+- Reports are unsigned by default and can be edited after they are written. Signed reports are only trustworthy to consumers that verify them with a public key they already trust; CageProof does not provide identity, timestamping or revocation.

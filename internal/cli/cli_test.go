@@ -14,6 +14,7 @@ import (
 	"github.com/kdsmith18542/cageproof/internal/policy"
 	"github.com/kdsmith18542/cageproof/internal/report"
 	"github.com/kdsmith18542/cageproof/internal/runtime"
+	"github.com/kdsmith18542/cageproof/internal/signing"
 	"github.com/kdsmith18542/cageproof/internal/trials"
 )
 
@@ -698,5 +699,207 @@ func TestDiffCommandRejectsInvalidInputs(t *testing.T) {
 	code, _, stderr := runCLI([]string{"diff", "--help"}, optionsFor(&fakeProvider{}))
 	if code != ExitPass || !strings.Contains(stderr, "Usage: cageproof diff") {
 		t.Fatalf("diff --help = code %d, stderr %q", code, stderr)
+	}
+}
+
+func TestKeygenSignAndVerifyRoundTrip(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	directory := filepath.Join(t.TempDir(), "keys")
+	privatePath := filepath.Join(directory, "private.pem")
+	publicPath := filepath.Join(directory, "public.pem")
+	options := optionsFor(&fakeProvider{obs: baselineObservation()})
+
+	code, stdout, stderr := runCLI([]string{"keygen", "--private-key", privatePath, "--public-key", publicPath}, options)
+	if code != ExitPass || stderr != "" || !strings.Contains(stdout, "key_id:") {
+		t.Fatalf("keygen: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	for _, path := range []string{privatePath, publicPath} {
+		if info, err := os.Stat(path); err != nil || info.IsDir() || info.Size() == 0 {
+			t.Fatalf("keygen output %q: info=%+v err=%v", path, info, err)
+		}
+	}
+	originalPrivate, err := os.ReadFile(privatePath)
+	if err != nil {
+		t.Fatalf("read private key: %v", err)
+	}
+	code, stdout, stderr = runCLI([]string{"keygen", "--private-key", privatePath, "--public-key", publicPath}, options)
+	if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, "write private key") {
+		t.Fatalf("second keygen: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if after, _ := os.ReadFile(privatePath); !bytes.Equal(originalPrivate, after) {
+		t.Fatal("keygen overwrote an existing private key")
+	}
+
+	partialPrivate := filepath.Join(directory, "partial-private.pem")
+	code, stdout, stderr = runCLI([]string{"keygen", "--private-key", partialPrivate, "--public-key", publicPath}, options)
+	if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, "write public key") {
+		t.Fatalf("keygen public conflict: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if _, err := os.Stat(partialPrivate); !os.IsNotExist(err) {
+		t.Fatalf("private key was left behind after public key failure: %v", err)
+	}
+
+	for name, test := range map[string]struct {
+		args []string
+		want string
+	}{
+		"missing private": {[]string{"keygen", "--public-key", publicPath}, "--private-key is required"},
+		"missing public":  {[]string{"keygen", "--private-key", privatePath}, "--public-key is required"},
+		"same path":       {[]string{"keygen", "--private-key", privatePath, "--public-key", privatePath}, "must be different files"},
+		"extra positional": {[]string{"keygen", "--private-key", privatePath, "--public-key", publicPath, "extra"},
+			"unexpected positional"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(test.args, options)
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, test.want) {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 2 and %q", code, stdout, stderr, test.want)
+			}
+		})
+	}
+	if code, _, stderr := runCLI([]string{"keygen", "--help"}, options); code != ExitPass || !strings.Contains(stderr, "Usage: cageproof keygen") {
+		t.Fatalf("keygen --help = code %d, stderr %q", code, stderr)
+	}
+
+	provider := &fakeProvider{obs: baselineObservation()}
+	code, stdout, stderr = runCLI([]string{
+		"test", "--policy", validPolicy, "--authorized", "--signing-key", privatePath,
+	}, optionsFor(provider))
+	if code != ExitPass || stderr == "" {
+		t.Fatalf("signed test: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	signedJSON := stdout
+	var signed report.Report
+	if err := json.Unmarshal([]byte(signedJSON), &signed); err != nil {
+		t.Fatalf("signed report is not JSON: %v", err)
+	}
+	if signed.Signature == nil || signed.Signature.Scheme != signing.Scheme {
+		t.Fatalf("signed report has no ed25519 signature: %+v", signed.Signature)
+	}
+	publicPEM, err := os.ReadFile(publicPath)
+	if err != nil {
+		t.Fatalf("read public key: %v", err)
+	}
+	publicKey, err := signing.ParsePublicKeyPEM(publicPEM)
+	if err != nil {
+		t.Fatalf("parse public key: %v", err)
+	}
+	if err := signing.Verify(&signed, publicKey); err != nil {
+		t.Fatalf("Verify(signed report) error = %v", err)
+	}
+	reportPath := filepath.Join(t.TempDir(), "signed-report.json")
+	if err := os.WriteFile(reportPath, []byte(signedJSON), 0o644); err != nil {
+		t.Fatalf("write signed report: %v", err)
+	}
+	code, stdout, stderr = runCLI([]string{"verify", "--report", reportPath, "--public-key", publicPath}, optionsFor(&fakeProvider{}))
+	if code != ExitPass || stderr != "" || !strings.Contains(stdout, "signature is valid") {
+		t.Fatalf("verify: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	tamperedPath := filepath.Join(t.TempDir(), "tampered.json")
+	tampered := bytes.Replace([]byte(signedJSON), []byte(`"status": "pass"`), []byte(`"status": "fail"`), 1)
+	if bytes.Equal(tampered, []byte(signedJSON)) {
+		t.Fatal("test setup did not change the signed report")
+	}
+	if err := os.WriteFile(tamperedPath, tampered, 0o644); err != nil {
+		t.Fatalf("write tampered report: %v", err)
+	}
+	code, stdout, stderr = runCLI([]string{"verify", "--report", tamperedPath, "--public-key", publicPath}, optionsFor(&fakeProvider{}))
+	if code != ExitTrialFailure || stdout != "" || !strings.Contains(stderr, "cageproof verify:") {
+		t.Fatalf("verify tampered: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	otherPrivate := filepath.Join(t.TempDir(), "other-private.pem")
+	otherPublic := filepath.Join(t.TempDir(), "other-public.pem")
+	if code, _, stderr := runCLI([]string{"keygen", "--private-key", otherPrivate, "--public-key", otherPublic}, options); code != ExitPass {
+		t.Fatalf("keygen other: code=%d stderr=%q", code, stderr)
+	}
+	code, stdout, stderr = runCLI([]string{"verify", "--report", reportPath, "--public-key", otherPublic}, optionsFor(&fakeProvider{}))
+	if code != ExitTrialFailure || stdout != "" || !strings.Contains(stderr, "key id does not match") {
+		t.Fatalf("verify wrong key: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	unsignedPath := writeReportFile(t, cliDiffReport(strings.Repeat("3", 64), cliDiffResult("trial.one", trials.StatusPass)))
+	code, stdout, stderr = runCLI([]string{"verify", "--report", unsignedPath, "--public-key", publicPath}, optionsFor(&fakeProvider{}))
+	if code != ExitTrialFailure || stdout != "" || !strings.Contains(stderr, "no signature") {
+		t.Fatalf("verify unsigned: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	invalidKeyPath := filepath.Join(t.TempDir(), "invalid.pem")
+	if err := os.WriteFile(invalidKeyPath, []byte("not a key"), 0o644); err != nil {
+		t.Fatalf("write invalid key: %v", err)
+	}
+	for name, test := range map[string]struct {
+		args []string
+		want string
+	}{
+		"verify help":         {[]string{"verify", "--help"}, "Usage: cageproof verify"},
+		"missing report flag": {[]string{"verify", "--public-key", publicPath}, "--report is required"},
+		"missing key flag":    {[]string{"verify", "--report", reportPath}, "--public-key is required"},
+		"extra positional":    {[]string{"verify", "--report", reportPath, "--public-key", publicPath, "extra"}, "unexpected positional"},
+		"missing report file": {[]string{"verify", "--report", filepath.Join(t.TempDir(), "missing.json"), "--public-key", publicPath}, "read report"},
+		"missing key file":    {[]string{"verify", "--report", reportPath, "--public-key", filepath.Join(t.TempDir(), "missing.pem")}, "read public key"},
+		"invalid key file":    {[]string{"verify", "--report", reportPath, "--public-key", invalidKeyPath}, "public key"},
+		"invalid report file": {[]string{"verify", "--report", invalidKeyPath, "--public-key", publicPath}, "decode report"},
+		"verify unknown flag": {[]string{"verify", "--bogus"}, "flag provided but not defined"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(test.args, optionsFor(&fakeProvider{}))
+			if code != ExitPass && test.want == "Usage: cageproof verify" {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			if test.want == "Usage: cageproof verify" {
+				if !strings.Contains(stderr, test.want) {
+					t.Fatalf("stderr=%q", stderr)
+				}
+				return
+			}
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, test.want) {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 2 and %q", code, stdout, stderr, test.want)
+			}
+		})
+	}
+}
+
+func TestSigningKeyConfigurationErrorsDoNotCreateProvider(t *testing.T) {
+	t.Setenv(authorizationEnv, "")
+	validPolicy := examplePolicyPath(t)
+	directory := t.TempDir()
+	privatePath := filepath.Join(directory, "private.pem")
+	if err := os.WriteFile(privatePath, []byte("not a key"), 0o600); err != nil {
+		t.Fatalf("write invalid key: %v", err)
+	}
+	missingKey := filepath.Join(directory, "missing.pem")
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing key file", []string{"test", "--policy", validPolicy, "--authorized", "--signing-key", missingKey}, "read signing key"},
+		{"invalid key file", []string{"test", "--policy", validPolicy, "--authorized", "--signing-key", privatePath}, "parse signing key"},
+		{"output overwrites key", []string{"test", "--policy", validPolicy, "--authorized", "--signing-key", privatePath, "--output", privatePath}, "must not overwrite the signing key"},
+		{"summary overwrites key", []string{"test", "--policy", validPolicy, "--authorized", "--signing-key", privatePath, "--summary", privatePath}, "must not overwrite the signing key"},
+		{"inspect missing key", []string{"inspect", "--authorized", "--signing-key", missingKey, "web"}, "read signing key"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			providerCalls := 0
+			options := optionsFor(&fakeProvider{obs: baselineObservation()})
+			options.NewProvider = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			options.NewInspector = func() (runtime.Provider, error) {
+				providerCalls++
+				return &fakeProvider{obs: baselineObservation()}, nil
+			}
+			code, stdout, stderr := runCLI(test.args, options)
+			if code != ExitConfiguration || stdout != "" || !strings.Contains(stderr, test.want) {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 2 and %q", code, stdout, stderr, test.want)
+			}
+			if providerCalls != 0 {
+				t.Fatalf("provider factory called %d times for configuration error", providerCalls)
+			}
+		})
 	}
 }

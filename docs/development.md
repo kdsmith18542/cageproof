@@ -12,6 +12,7 @@
 | `internal/trials` | The 12 read-only containment checks |
 | `internal/report` | Strict report decoding, report 0.1.0 JSON and Markdown rendering |
 | `internal/diff` | Deterministic baseline vs current report comparison |
+| `internal/signing` | Ed25519 key PEM encoding, report signing and verification |
 | `action.yml`, `scripts/action.sh` | GitHub Action and its steps |
 | `schemas`, `examples` | Embedded JSON schemas and public examples |
 | `docs` | Checks, security design and this guide |

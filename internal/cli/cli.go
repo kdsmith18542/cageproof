@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"flag"
@@ -23,6 +24,7 @@ import (
 	"github.com/kdsmith18542/cageproof/internal/runner"
 	"github.com/kdsmith18542/cageproof/internal/runtime"
 	dockerruntime "github.com/kdsmith18542/cageproof/internal/runtime/docker"
+	"github.com/kdsmith18542/cageproof/internal/signing"
 )
 
 const (
@@ -90,6 +92,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, options O
 		return runValidate(args[1:], stdout, stderr)
 	case "diff":
 		return runDiff(args[1:], stdout, stderr)
+	case "keygen":
+		return runKeygen(args[1:], stdout, stderr)
+	case "verify":
+		return runVerify(args[1:], stdout, stderr)
 	case "test":
 		return runTest(ctx, args[1:], stdout, stderr, options)
 	case "inspect":
@@ -105,10 +111,12 @@ func printUsage(writer io.Writer) {
 	fmt.Fprint(writer, `CageProof — deterministic containment regression tests for agent sandboxes
 
 Usage:
-  cageproof test --policy <file> [--target docker] --authorized [--output <file>]
-  cageproof inspect --authorized [--name <name>] [--output <file>] <container>...
+  cageproof test --policy <file> [--target docker] --authorized [--output <file>] [--signing-key <file>]
+  cageproof inspect --authorized [--name <name>] [--output <file>] [--signing-key <file>] <container>...
   cageproof validate --policy <file>
   cageproof diff --baseline <file> --current <file> [--output <file>]
+  cageproof keygen --private-key <file> --public-key <file>
+  cageproof verify --report <file> --public-key <file>
   cageproof version
   cageproof help
 
@@ -120,6 +128,8 @@ Commands:
   validate   Strictly validate a policy YAML file and print its SHA-256 digest.
   diff       Compare a baseline report with a current report, showing changed
              digests, status changes, regressions, resolved trials and skips.
+  keygen     Create an Ed25519 private/public key pair in PEM files.
+  verify     Verify an Ed25519-signed report with a public key.
   version    Print the CageProof version.
 
 Authorization:
@@ -128,13 +138,14 @@ Authorization:
   CageProof refuses to contact Docker without that confirmation.
 
 Exit codes:
-  0  Completed with no failed or errored trials (passes and skips only), or
-     a baseline diff found no regression
-  1  One or more containment trials failed, or a baseline diff found a regression
-  2  Invalid command, flags, policy, report input, missing authorization, or output error
+  0  Completed with no failed or errored trials (passes and skips only), no
+     diff regression, or a valid report signature
+  1  One or more containment trials failed, a diff found a regression, or
+     signature verification failed
+  2  Invalid command, flags, policy, report or key input, missing authorization, or output error
   3  Harness, runtime, cleanup, or trial error (not a containment failure)
 
-Run "cageproof <command> --help" for the flags of test, inspect, validate, and diff.
+Run "cageproof <command> --help" for the flags of test, inspect, validate, diff, keygen, and verify.
 `)
 }
 
@@ -251,6 +262,115 @@ func loadReportFile(path string) (*report.Report, error) {
 	return decoded, nil
 }
 
+func runKeygen(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	privatePath := flags.String("private-key", "", "path to write the Ed25519 private key PEM (mode 0600)")
+	publicPath := flags.String("public-key", "", "path to write the Ed25519 public key PEM")
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: cageproof keygen --private-key <file> --public-key <file>")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return ExitPass
+		}
+		return ExitConfiguration
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "cageproof keygen: unexpected positional arguments")
+		return ExitConfiguration
+	}
+	switch {
+	case strings.TrimSpace(*privatePath) == "":
+		fmt.Fprintln(stderr, "cageproof keygen: --private-key is required")
+		return ExitConfiguration
+	case strings.TrimSpace(*publicPath) == "":
+		fmt.Fprintln(stderr, "cageproof keygen: --public-key is required")
+		return ExitConfiguration
+	case samePath(*privatePath, *publicPath):
+		fmt.Fprintln(stderr, "cageproof keygen: --private-key and --public-key must be different files")
+		return ExitConfiguration
+	}
+	privateKey, publicKey, err := signing.GenerateKey(nil)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof keygen: %v\n", err)
+		return ExitHarnessError
+	}
+	privatePEM, err := signing.EncodePrivateKeyPEM(privateKey)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof keygen: %v\n", err)
+		return ExitHarnessError
+	}
+	publicPEM, err := signing.EncodePublicKeyPEM(publicKey)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof keygen: %v\n", err)
+		return ExitHarnessError
+	}
+	if err := writeNewFile(*privatePath, privatePEM, 0o600); err != nil {
+		fmt.Fprintf(stderr, "cageproof keygen: write private key: %v\n", err)
+		return ExitConfiguration
+	}
+	if err := writeNewFile(*publicPath, publicPEM, 0o644); err != nil {
+		_ = os.Remove(*privatePath)
+		fmt.Fprintf(stderr, "cageproof keygen: write public key: %v\n", err)
+		return ExitConfiguration
+	}
+	fmt.Fprintf(stdout, "key_id: %s\nprivate_key: %s\npublic_key: %s\n",
+		signing.KeyID(publicKey), *privatePath, *publicPath)
+	return ExitPass
+}
+
+func runVerify(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("verify", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	reportPath := flags.String("report", "", "path to the report JSON")
+	publicKeyPath := flags.String("public-key", "", "path to the Ed25519 public key PEM")
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: cageproof verify --report <file> --public-key <file>")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return ExitPass
+		}
+		return ExitConfiguration
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "cageproof verify: unexpected positional arguments")
+		return ExitConfiguration
+	}
+	switch {
+	case strings.TrimSpace(*reportPath) == "":
+		fmt.Fprintln(stderr, "cageproof verify: --report is required")
+		return ExitConfiguration
+	case strings.TrimSpace(*publicKeyPath) == "":
+		fmt.Fprintln(stderr, "cageproof verify: --public-key is required")
+		return ExitConfiguration
+	}
+	built, err := loadReportFile(*reportPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof verify: %v\n", err)
+		return ExitConfiguration
+	}
+	keyData, err := os.ReadFile(*publicKeyPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof verify: read public key: %v\n", err)
+		return ExitConfiguration
+	}
+	publicKey, err := signing.ParsePublicKeyPEM(keyData)
+	if err != nil {
+		fmt.Fprintf(stderr, "cageproof verify: %v\n", err)
+		return ExitConfiguration
+	}
+	if err := signing.Verify(built, publicKey); err != nil {
+		fmt.Fprintf(stderr, "cageproof verify: %v\n", err)
+		return ExitTrialFailure
+	}
+	fmt.Fprintf(stdout, "report %s signature is valid (key_id %s)\n", built.ReportID, signing.KeyID(publicKey))
+	return ExitPass
+}
+
 // runFlags are the flags test and inspect share.
 type runFlags struct {
 	command    string
@@ -259,6 +379,7 @@ type runFlags struct {
 	output     *string
 	summary    *string
 	timeout    *time.Duration
+	signingKey *string
 }
 
 func addRunFlags(flags *flag.FlagSet) runFlags {
@@ -269,6 +390,7 @@ func addRunFlags(flags *flag.FlagSet) runFlags {
 		output:     flags.String("output", "-", "report JSON path, or - for stdout"),
 		summary:    flags.String("summary", "", "optional path for the Markdown summary"),
 		timeout:    flags.Duration("timeout", 2*time.Minute, "bounded timeout for preparation and trials"),
+		signingKey: flags.String("signing-key", "", "optional path to an Ed25519 PKCS#8 private key PEM to sign the report"),
 	}
 }
 
@@ -285,6 +407,10 @@ func (f runFlags) validate() error {
 		return errors.New("--summary must be a file path, not stdout")
 	case *f.output != "-" && *f.summary != "" && samePath(*f.output, *f.summary):
 		return errors.New("--output and --summary must be different files")
+	case *f.signingKey != "" && *f.output != "-" && samePath(*f.output, *f.signingKey):
+		return errors.New("--output must not overwrite the signing key")
+	case *f.signingKey != "" && *f.summary != "" && samePath(*f.summary, *f.signingKey):
+		return errors.New("--summary must not overwrite the signing key")
 	}
 	return nil
 }
@@ -316,7 +442,7 @@ func runTest(ctx context.Context, args []string, stdout, stderr io.Writer, optio
 	policyPath := flags.String("policy", "", "path to the policy YAML file")
 	shared := addRunFlags(flags)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: cageproof test --policy <file> [--target docker] --authorized [--output <file>] [--summary <file>] [--timeout 2m]")
+		fmt.Fprintln(stderr, "Usage: cageproof test --policy <file> [--target docker] --authorized [--output <file>] [--summary <file>] [--timeout 2m] [--signing-key <file>]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -360,7 +486,7 @@ func runInspect(ctx context.Context, args []string, stdout, stderr io.Writer, op
 	name := flags.String("name", "existing-containers", "target name recorded in the report")
 	shared := addRunFlags(flags)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: cageproof inspect --authorized [--name <name>] [--target docker] [--output <file>] [--summary <file>] [--timeout 2m] <container>...")
+		fmt.Fprintln(stderr, "Usage: cageproof inspect --authorized [--name <name>] [--target docker] [--output <file>] [--summary <file>] [--timeout 2m] [--signing-key <file>] <container>...")
 		fmt.Fprintln(stderr, "Containers are names or IDs of running containers. Flags come first.")
 		flags.PrintDefaults()
 	}
@@ -410,6 +536,17 @@ func execute(ctx context.Context, shared runFlags, cfg runner.Config, newProvide
 	if err != nil {
 		return fail(ExitHarnessError, "%v", err)
 	}
+	var signingKey ed25519.PrivateKey
+	if *shared.signingKey != "" {
+		keyData, err := os.ReadFile(*shared.signingKey)
+		if err != nil {
+			return fail(ExitConfiguration, "read signing key: %v", err)
+		}
+		signingKey, err = signing.ParsePrivateKeyPEM(keyData)
+		if err != nil {
+			return fail(ExitConfiguration, "parse signing key: %v", err)
+		}
+	}
 	provider, err := newProvider()
 	if err != nil {
 		return fail(ExitHarnessError, "initialize target: %v", err)
@@ -427,6 +564,11 @@ func execute(ctx context.Context, shared runFlags, cfg runner.Config, newProvide
 	built, err := run(runCtx, cfg)
 	if err != nil {
 		return fail(ExitHarnessError, "%v", err)
+	}
+	if signingKey != nil {
+		if err := signing.Sign(built, signingKey, options.Now()); err != nil {
+			return fail(ExitHarnessError, "sign report: %v", err)
+		}
 	}
 
 	var encoded bytes.Buffer
@@ -460,4 +602,27 @@ func writeFile(path string, data []byte) error {
 		}
 	}
 	return os.WriteFile(path, data, 0o644)
+}
+
+func writeNewFile(path string, data []byte, mode os.FileMode) error {
+	directory := filepath.Dir(path)
+	if directory != "." {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			return err
+		}
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }

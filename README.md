@@ -42,7 +42,7 @@ data exchange or escapes.
 - `cageproof inspect` covers only the running containers you name, as they are configured at that moment. It does not read Compose files, Kubernetes manifests or other sandbox definitions.
 - Some settings are outside the checks. See [what the checks do not cover](docs/trials.md#not-covered).
 - The checks are structural and read-only. A pass is not proof that a sandbox cannot be escaped.
-- Reports are not signed and can be edited after they are written.
+- Reports are unsigned by default and can be edited after they are written. Optional Ed25519 signing verifies integrity and key possession only when consumers supply a trusted public key.
 - Docker with Linux containers is the only supported target; macOS and Windows builds exist but cannot run the Docker target in CI.
 - Live Docker tests run in CI on Linux x64 and Linux ARM64 with the pinned example image. The checks have not had an independent security review.
 
@@ -157,6 +157,30 @@ and errors, per-trial status changes, added trials, missing baseline trials and
 skipped trials. New failures, new errors or missing baseline trials are
 regressions and exit with code 1. See [Baseline diff](docs/diff.md).
 
+### Report signing
+
+Reports are unsigned by default. Create an Ed25519 key pair, sign a report with
+`--signing-key`, and verify it with the public key:
+
+```sh
+./bin/cageproof keygen \
+  --private-key keys/cageproof-private.pem \
+  --public-key keys/cageproof-public.pem
+
+./bin/cageproof test \
+  --policy examples/policy.example.yaml \
+  --authorized \
+  --signing-key keys/cageproof-private.pem \
+  --output reports/containment-report.json
+
+./bin/cageproof verify \
+  --report reports/containment-report.json \
+  --public-key keys/cageproof-public.pem
+```
+
+See [Report signing](docs/signing.md) for key handling, canonicalization,
+exit codes and limitations.
+
 ## Commands
 
 | Command | Purpose |
@@ -165,6 +189,8 @@ regressions and exit with code 1. See [Baseline diff](docs/diff.md).
 | `cageproof inspect` | Run the containment suite on containers that are already running and write a report |
 | `cageproof validate` | Strictly validate a policy YAML file and print its SHA-256 digest |
 | `cageproof diff` | Compare two reports and show regressions, resolutions and status changes |
+| `cageproof keygen` | Create an Ed25519 private/public key pair in PEM files |
+| `cageproof verify` | Verify an Ed25519-signed report with a public key |
 | `cageproof version` | Print the build version |
 | `cageproof help` | Print usage |
 
@@ -172,9 +198,9 @@ regressions and exit with code 1. See [Baseline diff](docs/diff.md).
 
 | Code | Meaning |
 |---:|---|
-| 0 | No check failed or errored, or a baseline diff found no regression |
-| 1 | At least one check failed, or a baseline diff found a regression |
-| 2 | Invalid command, flags, policy or report input, missing authorization, or output could not be written |
+| 0 | No check failed or errored, a baseline diff found no regression, or a report signature is valid |
+| 1 | At least one check failed, a baseline diff found a regression, or signature verification failed |
+| 2 | Invalid command, flags, policy, report or key input, missing authorization, or output could not be written |
 | 3 | Docker, cleanup or check error; takes precedence over 1 |
 
 ## Documentation
@@ -184,6 +210,7 @@ regressions and exit with code 1. See [Baseline diff](docs/diff.md).
 | [Checks](docs/trials.md) | The 12 read-only containment checks, their evidence and what they do not cover |
 | [GitHub Action](docs/github-action.md) | Setup, inputs, outputs and limits of the Action |
 | [Baseline diff](docs/diff.md) | Comparing reports, regression rules and exit codes |
+| [Report signing](docs/signing.md) | Ed25519 key generation, signing, verification and limits |
 | [Security design](docs/security.md) | Container settings, behavior and trust assumptions |
 | [Development](docs/development.md) | Layout, tests, live Docker gate, CI jobs, packages and releases |
 | [Security policy](SECURITY.md) | Reporting vulnerabilities, scope and expectations |
