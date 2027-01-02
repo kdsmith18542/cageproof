@@ -16,6 +16,7 @@ concurrency:
 env:
   CAGEPROOF_TEST_IMAGE: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   CAGEPROOF_POLICY_DIGEST: cba8fa8428e606eb48772135a91dced3f51c4204a9829556feda0740e42a8f9b
+  CAGEPROOF_FIXTURE_POLICY_DIGEST: 46626ebdeffb6483a7c209a3d3ae3ba22316a4fe964029115137a5aeaab02921
   GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
@@ -360,6 +361,15 @@ jobs:
           policy: cageproof/examples/policy.example.yaml
           artifact-name: action-test-${{ matrix.name }}
 
+      - name: Test the Compose fixture policy
+        id: test-fixture
+        uses: ./cageproof
+        with:
+          authorized: true
+          command: test
+          policy: cageproof/examples/policy.compose.example.yaml
+          artifact-name: action-test-fixture-${{ matrix.name }}
+
       - name: Inspect without authorization
         id: unauthorized
         continue-on-error: true
@@ -487,6 +497,7 @@ jobs:
             weak failure ${{ steps.inspect-weak.outcome }} fail ${{ steps.inspect-weak.outputs.result }}
             fixed success ${{ steps.inspect-fixed.outcome }} pass ${{ steps.inspect-fixed.outputs.result }}
             test success ${{ steps.test.outcome }} pass ${{ steps.test.outputs.result }}
+            test-fixture success ${{ steps.test-fixture.outcome }} pass ${{ steps.test-fixture.outputs.result }}
             project success ${{ steps.inspect-project.outcome }} pass ${{ steps.inspect-project.outputs.result }}
             unauthorized failure ${{ steps.unauthorized.outcome }} error ${{ steps.unauthorized.outputs.result }}
             missing failure ${{ steps.missing.outcome }} error ${{ steps.missing.outputs.result }}
@@ -509,8 +520,8 @@ jobs:
             fi
           done <<< "$RESULTS"
 
-          find kept -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff - <(printf 'action-%s-'"$PLATFORM"'\n' fixed invalid-baseline missing-baseline project regressed test weak)
-          for name in fixed invalid-baseline missing-baseline project regressed test weak; do
+          find kept -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff - <(printf 'action-%s-'"$PLATFORM"'\n' fixed invalid-baseline missing-baseline project regressed test-fixture test weak)
+          for name in fixed invalid-baseline missing-baseline project regressed test-fixture test weak; do
             test -s "kept/action-$name-$PLATFORM/containment-summary.md"
             test -s "kept/action-$name-$PLATFORM/containment-report.json"
           done
@@ -520,8 +531,15 @@ jobs:
           test "$(failed fixed)" = '[]'
           test "$(failed project)" = '[]'
           test "$(failed test)" = '[]'
+          test "$(failed test-fixture)" = '[]'
           test "$(failed missing-baseline)" = '[]'
           test "$(failed invalid-baseline)" = '[]'
+          fixture_report="kept/action-test-fixture-$PLATFORM/containment-report.json"
+          direct_report="kept/action-test-$PLATFORM/containment-report.json"
+          jq -e --arg digest "$CAGEPROOF_FIXTURE_POLICY_DIGEST" \
+            '.summary.total == 13 and .summary.passed == 13 and .policy.name == "compose-coding-agent" and .policy.digest == $digest and .target.name == "agent-sandbox-template" and (.target.configuration_digest | test("^[a-f0-9]{64}$"))' \
+            "$fixture_report" > /dev/null
+          test "$(jq -r '.target.configuration_digest' "$direct_report")" = "$(jq -r '.target.configuration_digest' "$fixture_report")"
           test "$SIGNED_FIXED" = true
           test "$SIGNED_WEAK" = false
           test "$REGRESSION_FIXED" = false
