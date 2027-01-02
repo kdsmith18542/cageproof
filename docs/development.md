@@ -124,8 +124,9 @@ Force pushes and branch deletion are blocked, including for administrators.
 | `cross_verify` | Verifies checksums, requires identical live gate cases from Linux x64 and ARM64, runs the packaged binary on all four platforms and checks version, policy digest and authorization refusal |
 | `coverage` | Requires every platform test status, both live gates, all six archives and checksum verification; writes a coverage table to the step summary |
 
-`.github/workflows/apple-silicon.yml` runs formatting, vet, race tests and CLI
-smoke checks on an Apple silicon Mac nightly. It does not run Docker. Actions
+`.github/workflows/apple-silicon.yml` runs formatting, vet, race tests,
+`govulncheck` and CLI smoke checks on an Apple silicon Mac nightly. It does not
+run Docker. Actions
 in the workflows are pinned to full commit SHAs and Dependabot keeps them
 current, including those in `action.yml`; Dependabot also sends grouped weekly
 Go module updates. `Go checks` requires the `audit` job to pass.
